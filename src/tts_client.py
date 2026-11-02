@@ -128,12 +128,12 @@ def doubao_speaker() -> str:
 
 
 def doubao_model() -> str:
-    """只对复刻音色生效。expressive 才支持语气指令和情绪标签，standard 更稳但更平。"""
-    return _env("VOLCENGINE_TTS_MODEL", "seed-tts-2.0-expressive")
+    """只对复刻音色生效。standard 平读；expressive 才会吃语气指令和逐句情绪标签。"""
+    return _env("VOLCENGINE_TTS_MODEL", "seed-tts-2.0-standard")
 
 
 def emotion_enabled() -> bool:
-    return _env_bool("VOLCENGINE_TTS_EMOTION", True)
+    return _env_bool("VOLCENGINE_TTS_EMOTION", False)
 
 
 def _cot_supported(speaker: str) -> bool:
@@ -292,7 +292,7 @@ def split_spoken_sentences(text: str) -> list[str]:
 
 
 def sentence_gap_enabled() -> bool:
-    return _env_bool("VOLCENGINE_TTS_SENTENCE_GAP", True)
+    return _env_bool("VOLCENGINE_TTS_SENTENCE_GAP", False)
 
 
 def sentence_gap_ms() -> int:
