@@ -18,7 +18,7 @@ def main() -> int:
         print(f"weekend|{n}|周末科普 · 默认 {n} 条/天")
     else:
         n = weekday_default_count()
-        print(f"weekday|{n}|热度优先 · 默认 {n} 条/天")
+        print(f"weekday|{n}|A股热点 · 默认 {n} 条/天")
     return 0
 
 

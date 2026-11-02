@@ -670,7 +670,7 @@ def discover_cursor_topics(*, target: int = 1) -> list[dict]:
         target = weekday_default_count()
     if should_skip_astock_market_today():
         print("  📅 今天不是 A 股交易日，不写收盘综述", flush=True)
-    print("  📅 热度优先 · 在材料里自己选一件现在最值得讲的事", flush=True)
+    print("  📅 只在 A 股热点和新闻里选一件事", flush=True)
     today = china_today().isoformat()
     topics: list[dict] = []
     for i in range(1, target + 1):
@@ -689,7 +689,7 @@ def discover_cursor_topics(*, target: int = 1) -> list[dict]:
 
 
 _SLOT_QUERY = {
-    "open": "finance business economy news",
+    "open": "A股 热点 新闻 板块",
     "astock_market": "A股 收盘 上证指数 深证成指 创业板指 科创50 成交额 涨跌家数",
     "astock_sector": "A股 热点 板块 新闻",
     "domestic": "中国 财经 政策 产业 最新新闻",
@@ -697,8 +697,12 @@ _SLOT_QUERY = {
     "world": "global markets economy finance news",
 }
 
-_OPUS_DRAFT_SYSTEM = """你是「AI财知道」的主笔。只把一个观点讲清楚。事实只留这个观点用得上的，不要正反来回摆。怎么组织由你决定。
-不编材料里没有的数字和原话。禁止股票代码、荐股、买卖建议和目标价。
+_OPUS_DRAFT_SYSTEM = """你是「AI财知道」的主笔，只做 A 股。
+从材料里选一件现在最值得讲的 A 股新闻，可以是板块、公司，或已经反映到盘面上的产业消息。
+先把这件事情说清楚，再给一句评论。评论只谈生意和行情。
+不评价政策对错，不写政治、社会热点和国际关系，不用煽动、对立、绝对化的说法。
+不写海外市场。事实只留这个观点用得上的，不编材料里没有的数字和原话。
+句子用句号收住。禁止股票代码、荐股、买卖建议和目标价。
 输出中文 Markdown，用一级标题开头。不要解释你的写法。"""
 
 
@@ -746,7 +750,7 @@ def research_draft_with_opus(slot: str, *, note: str = "") -> str:
     print(f"  🔎 {text_model()} 的材料搜索：{query}", flush=True)
     material = _search_material(query)
     if slot == OPEN_SLOT:
-        scope = "【选题】在材料里选一件现在最值得讲的事。讲什么、怎么组织，由你决定。\n"
+        scope = "【选题】只从这些材料里选一件 A 股热点或新闻。不要选海外市场、国际新闻或其他议题。\n"
     else:
         scope = f"【话题范围】{SLOT_LABEL.get(slot, slot)}。在材料里自己选一件最值得讲的事。\n"
     user = (

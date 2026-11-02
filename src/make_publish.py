@@ -93,7 +93,7 @@ def main() -> int:
     if weekend:
         log(f"本次 {target} 条科普")
     else:
-        log(f"本次 {target} 条；在材料里自己选现在最值得讲的事")
+        log(f"本次 {target} 条；只做 A 股热点和新闻")
     if weekend:
         log("调研：Opus 动态选题 + Opus 科普写稿 | 改编：Opus 深读+短视频脚本")
     else:

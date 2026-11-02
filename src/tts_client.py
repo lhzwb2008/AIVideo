@@ -279,6 +279,30 @@ def split_sentences(text: str) -> list[str]:
     return parts or [text]
 
 
+_SPOKEN_SENTENCE_END = re.compile(r"(?<=[。！？])")
+
+
+def split_spoken_sentences(text: str) -> list[str]:
+    """只在句号、问号、叹号处切开。逗号留给语音模型自己换气。"""
+    text = (text or "").strip()
+    if not text:
+        return []
+    parts = [p.strip() for p in _SPOKEN_SENTENCE_END.split(text) if p.strip()]
+    return parts or [text]
+
+
+def sentence_gap_enabled() -> bool:
+    return _env_bool("VOLCENGINE_TTS_SENTENCE_GAP", True)
+
+
+def sentence_gap_ms() -> int:
+    """句号后要听得见的停顿。后面还会整段加速，插入时按语速加长。"""
+    try:
+        return max(0, int(float(_env("VOLCENGINE_TTS_SENTENCE_GAP_MS", "380"))))
+    except ValueError:
+        return 380
+
+
 def _break_ms_for_char(ch: str) -> int:
     if ch in ".!?":
         return 420
@@ -605,11 +629,51 @@ def _synthesize_doubao(
         tmp_ctx = tempfile.TemporaryDirectory(prefix="tts_post_")
         synth_out = Path(tmp_ctx.name) / out_path.name
 
+    prepared = preprocess_tts_text(text) if preprocess_enabled() else text
     do_segment = segment if segment is not None else segment_enabled()
-    sentences = split_sentences(preprocess_tts_text(text) if preprocess_enabled() else text)
+    sentences = split_sentences(prepared)
+    spoken = split_spoken_sentences(prepared)
+    gap_ms = sentence_gap_ms()
+    use_gap = sentence_gap_enabled() and gap_ms > 0 and not do_segment and len(spoken) > 1
 
     try:
-        if do_segment and len(sentences) > 1:
+        if use_gap:
+            pre_gap = int(round(gap_ms * tempo)) if tempo > 0 else gap_ms
+            with tempfile.TemporaryDirectory(prefix="tts_sent_") as tmp:
+                tmpdir = Path(tmp)
+                parts: list[Path] = []
+                for i, sent in enumerate(spoken):
+                    part = tmpdir / f"sent_{i:02d}.mp3"
+                    sent_marks = [(p, tag) for p, tag in (marks or []) if p and p in sent] or None
+                    _doubao_synth_once(
+                        sent,
+                        out_path=part,
+                        voice_id=voice_id,
+                        audio_format=audio_format,
+                        sr=sr,
+                        rate=rate,
+                        timeout=timeout,
+                        tone=tone,
+                        marks=sent_marks,
+                    )
+                    parts.append(part)
+                _ffmpeg_concat(parts, synth_out, pause_ms=pre_gap, sr=sr)
+            styled = (tone or marks) and emotion_enabled()
+            risky = styled and _cot_supported(voice_id or doubao_speaker()) and _env_bool("VOLCENGINE_TTS_VERIFY", True)
+            lost = missing_numbers(synth_out, prepared) if risky else []
+            if lost:
+                print(f"[tts] 分句版漏读 {lost}，改回整段合成", file=sys.stderr)
+                _doubao_synth_once(
+                    text,
+                    out_path=synth_out,
+                    voice_id=voice_id,
+                    audio_format=audio_format,
+                    sr=sr,
+                    rate=rate,
+                    timeout=timeout,
+                    model_id="seed-tts-2.0-standard" if styled else None,
+                )
+        elif do_segment and len(sentences) > 1:
             with tempfile.TemporaryDirectory(prefix="tts_parts_") as tmp:
                 tmpdir = Path(tmp)
                 parts: list[Path] = []
