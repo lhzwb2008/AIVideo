@@ -14,7 +14,6 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from cursor_client import create_agent, create_run, model_id, run_with_stream
 from cursor_daily_topics import china_today
 from paths import ROOT
 from research import deep_read_article, extract_json, load_env
@@ -27,28 +26,6 @@ EDU_SLOT_LABEL: dict[str, str] = {
     "quant": "量化入门科普",
     "valuation": "估值与计算科普",
 }
-
-_EDU_DRAFT_PROMPT = """你是「AI财知道」的**财经科普教育撰稿人**（不是新闻编辑、不是收评写手）。
-
-请围绕下面这个**固定科普话题**写一篇面向零基础观众的中文 Markdown 长文（1200–2000 字）：
-
-【科普话题】{title}
-
-写作要求：
-1. **用故事/场景把概念讲透**——正文仍只讲概念、原理、怎么理解；不要写成当日盘面收评，不要写具体个股涨跌，不要写「今天市场涨了多少」
-2. 结构建议：
-   - 一级标题：与话题标题一致（保留故事钩子问句，禁止改回干巴巴的「X是什么」）
-   - 一句话结论（60 字内，先给普通人能懂的后果）
-   - 用 1 个生活化场景或「反常现象」引入（买菜/工资/租房/开店/坐过山车等）
-   - 再说清概念在算什么、解决什么问题（公式可有，但先人话后公式；举例用虚构简化数字）
-   - 常见误读 2–3 条
-   - 和相邻概念的区别（若有）
-   - 小结：普通人刷财经新闻时怎么用这个概念（不给买卖建议）
-3. 可联网查证标准定义、经典公式与教材表述，交叉验证；**禁止编造**搜不到的具体公司股价或日期
-4. **严禁**：股票代码、荐股、目标价、买卖建议、仓位建议、保证收益
-5. 全文中文 Markdown，直接输出正文，不要提纲-only，不要说「见附件」
-6. 正文最后单独写一节「## 炸点」：① 个人账：用一个典型普通人情形（虚构简化数字即可，如「10万块放5年」）算出这个概念让人多亏/少赚多少钱，算法要对；② 3 条候选钩子句：每条 10–24 字，带数字或强烈对比（结果前置/个人账/反常识），让路人 3 秒想看下去
-"""
 
 EDU_PICK_SYSTEM = """你是「AI财知道」周末财经科普栏目的选题编辑。
 观众是完全不懂财经的小白；每条话题应能做成 3–4 分钟竖屏科普短视频。
@@ -426,7 +403,7 @@ def _save_draft(slot: str, markdown: str, meta: dict) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     path = drafts / f"{stamp}_{slot}.md"
     header = (
-        f"<!-- slot={slot} mode=weekend_edu model={model_id()} "
+        f"<!-- slot={slot} mode=weekend_edu model={meta.get('model') or text_model()} "
         f"agent={meta.get('agent_id')} run={meta.get('run_id')} -->\n\n"
     )
     path.write_text(header + markdown.strip() + "\n", encoding="utf-8")
@@ -441,37 +418,22 @@ def run_edu_draft(
     agent_id: str | None = None,
     on_assistant=None,
 ) -> tuple[str, str, str]:
-    """Cursor 写科普长文草稿。"""
+    """Opus 写科普稿。返回 (markdown, agent_id, status)。"""
+    del agent_id, on_assistant
     title = str(topic.get("title_hint") or topic.get("title") or "").strip()
     slot = str(topic.get("slot") or "edu_basic")
-    prompt = (
-        f"【当前日期参考】{china_today().isoformat()}\n"
-        f"【任务类型】周末财经科普教育（非新闻）\n\n"
-        + _EDU_DRAFT_PROMPT.format(title=title)
-    )
-    print(f"  ☁️  Cursor 科普写稿 · {title} · model={model_id()}", flush=True)
-    if agent_id:
-        run_id = create_run(agent_id, prompt)
-        print(f"     复用 agent={agent_id} 新 run={run_id}", flush=True)
-    else:
-        agent_id, run_id = create_agent(prompt)
-        print(f"     新建 agent={agent_id} run={run_id}", flush=True)
-
-    chunks: list[str] = []
-
-    def _on_delta(t: str) -> None:
-        chunks.append(t)
-        if on_assistant:
-            on_assistant(t)
-        else:
-            sys.stdout.write(t)
-            sys.stdout.flush()
-
-    text, status = run_with_stream(agent_id, run_id, on_assistant=_on_delta)
-    body = (text or "".join(chunks)).strip()
+    print(f"  ✍️  {text_model()} 写科普 · {title}", flush=True)
+    body = chat_complete(
+        system=(
+            "你是「AI财知道」的科普主笔。只把一个概念讲清楚，怎么组织由你决定。"
+            "不写当日盘面，不写个股涨跌，不荐股，不写股票代码。中文 Markdown，不要解释写法。"
+        ),
+        user=f"【当前日期】{china_today().isoformat()}\n【科普话题】{title}\n",
+        max_tokens=6000,
+    ).strip()
     if not body:
-        raise RuntimeError(f"Cursor Agent 未返回科普正文（slot={slot} status={status}）")
-    return body, agent_id, status
+        raise RuntimeError(f"Opus 未返回科普正文（slot={slot}）")
+    return body, "", "OPUS"
 
 
 def _extract_title(markdown: str, fallback: str) -> str:
@@ -488,22 +450,19 @@ def build_weekend_edu_research(
     agent_id: str | None = None,
     on_assistant=None,
 ) -> tuple[dict, dict, str | None]:
-    """科普 Cursor 草稿 → Opus 深读。"""
+    """科普稿由 Opus 写成，再深读。"""
     slot = str(topic.get("slot") or "edu_basic")
     title_hint = str(topic.get("title_hint") or "").strip()
     markdown, agent_id, status = run_edu_draft(
         topic, agent_id=agent_id, on_assistant=on_assistant,
     )
-    if status != "FINISHED":
-        print(f"  ⚠️  Agent 状态={status}，仍尝试用已返回正文继续", file=sys.stderr)
-
     meta = {
         "slot": slot,
         "mode": "weekend_edu",
         "topic_id": topic.get("topic_id"),
         "status": status,
         "agent_id": agent_id,
-        "model": model_id(),
+        "model": text_model(),
         "title_hint": title_hint,
     }
     draft_path = _save_draft(slot, markdown, meta)
@@ -532,7 +491,7 @@ def build_weekend_edu_research(
         "question_title": title_hint,
         "url": f"cursor-edu-draft://{draft_path.name}",
         "site": "cursor-cloud-agent",
-        "author": model_id(),
+        "author": text_model(),
         "published_at": china_today().isoformat(),
         "language": "zh",
         "summary_zh": markdown[:500],

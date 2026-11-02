@@ -102,9 +102,9 @@ def main() -> int:
         + " → ".join(_slot_label(t["slot"]) for t in topics)
     )
     if weekend:
-        log("调研：Opus 动态选题 + Cursor 科普写稿 | 改编：Opus 深读+短视频脚本")
+        log("调研：Opus 动态选题 + Opus 科普写稿 | 改编：Opus 深读+短视频脚本")
     else:
-        log("调研：Cursor Cloud Agent 联网写稿 | 改编：Opus 深读+短视频脚本")
+        log("调研写稿：搜索材料后 Opus 自己定一个观点 | 改编：Opus 拆页")
 
     run_start = time.time()
     made: list[dict] = []

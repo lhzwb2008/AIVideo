@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cursor Cloud Agent 固定五槽位日更：联网调研 → 长文草稿 → Opus 深读 → 短视频改编。
+"""固定五槽位日更：搜索材料 → Opus 5.5 自己定一个观点写稿 → Opus 深读 → 短视频改编。
 
 槽位顺序（每天按序，可接昨日进度续排）：
   1. astock_market  — A股收盘概述（指数/成交/结构）【日更自动队列已关闭】
@@ -721,6 +721,88 @@ def discover_cursor_topics(*, target: int = 5) -> list[dict]:
     return topics
 
 
+_SLOT_QUERY = {
+    "astock_market": "A股 收盘 上证指数 深证成指 创业板指 科创50 成交额 涨跌家数",
+    "astock_sector": "A股 热点 板块 新闻",
+    "domestic": "中国 财经 政策 产业 最新新闻",
+    "ai": "人工智能 AI 公司 产业 最新新闻",
+    "world": "global markets economy finance news",
+}
+
+_OPUS_DRAFT_SYSTEM = """你是「AI财知道」的主笔。只把一个观点讲清楚。事实只留这个观点用得上的，不要正反来回摆。怎么组织由你决定。
+不编材料里没有的数字和原话。禁止股票代码、荐股、买卖建议和目标价。
+输出中文 Markdown，用一级标题开头。不要解释你的写法。"""
+
+
+def _search_material(query: str) -> str:
+    import exa_client
+
+    today = china_today()
+    start = (today - timedelta(days=14)).isoformat()
+    results = exa_client.search(
+        query,
+        num_results=6,
+        start_published_date=start,
+        include_text=True,
+        summary_query="concrete facts, dates, numbers, and quotes",
+    )
+    if not results:
+        raise RuntimeError("搜索没有结果")
+    blocks: list[str] = []
+    for item in results[:5]:
+        text = item.get("text") or item.get("highlights") or item.get("summary") or ""
+        if not isinstance(text, str):
+            text = json.dumps(text, ensure_ascii=False)
+        blocks.append(
+            "\n".join([
+                f"标题: {str(item.get('title') or '')[:200]}",
+                f"链接: {str(item.get('url') or '')[:300]}",
+                f"日期: {str(item.get('publishedDate') or '')[:40]}",
+                f"摘要: {str(item.get('summary') or '')[:800]}",
+                f"摘录: {text[:1800]}",
+            ])
+        )
+    return "\n---\n".join(blocks)
+
+
+def research_draft_with_opus(slot: str, *, note: str = "") -> str:
+    """搜索材料后由 Opus 写成草稿。报盘槽位仍要求写明交易日和盘面数字。"""
+    from text_client import chat_complete, text_model
+
+    if slot not in _SLOT_PROMPTS and slot not in SLOT_LABEL:
+        raise ValueError(f"未知槽位: {slot}")
+    query = _SLOT_QUERY.get(slot, "finance news analysis")
+    expected = expected_trading_day().isoformat() if slot in _ASTOCK_TRADING_SLOTS else ""
+    if expected:
+        query = f"{query} {expected}"
+    print(f"  🔎 {text_model()} 的材料搜索：{query}", flush=True)
+    material = _search_material(query)
+    user = (
+        f"【当前日期】{china_today().isoformat()}（北京时间）\n"
+        f"【话题范围】{SLOT_LABEL.get(slot, slot)}。在材料里自己选一件最值得讲的事。\n"
+    )
+    if slot == "astock_market":
+        user += (
+            f"这是收盘概述。写最近已收盘交易日 {expected} 的大盘，"
+            "正文第一行必须是 `交易日：YYYY-MM-DD`。"
+            "把指数、成交和涨跌家数讲清楚，行业只点名，不要展开成单个板块的长文。\n"
+        )
+    elif slot in _ASTOCK_TRADING_SLOTS:
+        user += (
+            f"A股内容必须对得上最近已收盘交易日 {expected}。"
+            "正文第一行写 `交易日：YYYY-MM-DD`。不要用往年同月同日的旧闻。\n"
+        )
+    if slot in ("domestic", "world") and should_skip_astock_market_today():
+        user += "今天不是 A 股交易日，不要写指数收盘、点位、成交额、涨跌家数。\n"
+    if note.strip():
+        user += f"\n{note.strip()}\n"
+    user += "\n【搜到的材料】\n" + material
+    body = chat_complete(system=_OPUS_DRAFT_SYSTEM, user=user, max_tokens=6000).strip()
+    if len(body) < 200:
+        raise RuntimeError(f"Opus 草稿过短（{len(body)} 字）")
+    return body
+
+
 def _extract_title(markdown: str, fallback: str) -> str:
     for line in markdown.splitlines():
         line = line.strip()
@@ -735,7 +817,7 @@ def _save_draft(slot: str, markdown: str, meta: dict) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     path = drafts / f"{stamp}_{slot}.md"
     header = (
-        f"<!-- slot={slot} model={model_id()} "
+        f"<!-- slot={slot} model={meta.get('model') or model_id()} "
         f"agent={meta.get('agent_id')} run={meta.get('run_id')} -->\n\n"
     )
     path.write_text(header + markdown.strip() + "\n", encoding="utf-8")
@@ -834,29 +916,26 @@ def build_cursor_topic_research(
     agent_id: str | None = None,
     on_assistant=None,
 ) -> tuple[dict, dict, str | None]:
-    """Cursor 草稿 → Opus 深读细节。返回 (article, details, agent_id)。"""
+    """搜索材料后由 Opus 写草稿，再深读细节。返回 (article, details, agent_id)。"""
+    del on_assistant
     slot = str(topic.get("slot") or topic.get("cursor_slot") or topic.get("direction") or "").strip()
     if slot not in CURSOR_SLOT_ORDER:
         raise ValueError(f"话题缺少有效 cursor 槽位: {topic}")
 
-    markdown, agent_id, status = run_cursor_draft(
-        slot, agent_id=agent_id, on_assistant=on_assistant,
-    )
+    markdown = research_draft_with_opus(slot)
+    status = "OPUS"
     violations = _offday_draft_violations(slot, markdown)
     if violations:
         print(
-            f"  ⚠️  草稿含非交易日禁写内容（{', '.join(violations)}），要求 Agent 重写…",
+            f"  ⚠️  草稿含非交易日禁写内容（{', '.join(violations)}），让 Opus 重写…",
             flush=True,
         )
-        fix = (
-            "【重写要求】上一版不合格：非 A 股交易日禁止写指数收盘、4000点、成交额、涨跌家数。"
-            "请删掉所有 A 股盘面数据，只保留本篇宏观/产业/国际主线，重新输出完整 Markdown。"
-        )
-        markdown, agent_id, status = run_cursor_draft(
+        markdown = research_draft_with_opus(
             slot,
-            agent_id=agent_id,
-            on_assistant=on_assistant,
-            extra_prompt=fix,
+            note=(
+                "上一版不合格：非 A 股交易日禁止写指数收盘、4000点、成交额、涨跌家数。"
+                "删掉这些盘面数据，只保留本篇主线。"
+            ),
         )
         violations = _offday_draft_violations(slot, markdown)
         if violations:
@@ -868,33 +947,28 @@ def build_cursor_topic_research(
         td_issues = _trading_date_violations(markdown)
         if td_issues:
             print(
-                f"  ⚠️  草稿交易日不合格（{'; '.join(td_issues)}），要求 Agent 重写…",
+                f"  ⚠️  草稿交易日不合格（{'; '.join(td_issues)}），让 Opus 重写…",
                 flush=True,
             )
-            markdown, agent_id, status = run_cursor_draft(
-                slot,
-                agent_id=agent_id,
-                on_assistant=on_assistant,
-                extra_prompt=_trading_date_rewrite_prompt(td_issues),
-            )
+            markdown = research_draft_with_opus(slot, note=_trading_date_rewrite_prompt(td_issues))
             td_issues = _trading_date_violations(markdown)
             if td_issues:
                 raise RuntimeError(
                     "交易日校验失败，已拒绝使用疑似旧闻草稿："
                     + "；".join(td_issues)
                 )
-    if status != "FINISHED":
-        print(f"  ⚠️  Agent 状态={status}，仍尝试用已返回正文继续", file=sys.stderr)
+
+    from text_client import text_model
 
     meta = {
         "slot": slot,
         "status": status,
-        "agent_id": agent_id,
-        "model": model_id(),
+        "agent_id": "",
+        "model": text_model(),
         "title_hint": topic.get("title_hint"),
     }
     draft_path = _save_draft(slot, markdown, meta)
-    print(f"  ✓ Cursor 草稿已保存: {draft_path} ({len(markdown)} 字)")
+    print(f"  ✓ Opus 草稿已保存: {draft_path} ({len(markdown)} 字)")
 
     plan = topic_plan_for_slot(slot)
     for key in (
@@ -936,8 +1010,8 @@ def build_cursor_topic_research(
         "title": title,
         "question_title": "",
         "url": f"cursor-draft://{draft_path.name}",
-        "site": "cursor-cloud-agent",
-        "author": model_id(),
+        "site": "opus-search",
+        "author": meta["model"],
         "published_at": (trading_day or china_today()).isoformat(),
         "language": "zh",
         "summary_zh": markdown[:500],
@@ -952,6 +1026,6 @@ def build_cursor_topic_research(
     if video_title:
         article["_suggested_video_title"] = video_title
 
-    print(f"  🤖 Opus 深读 Cursor 草稿（抽取短视频素材）…")
+    print("  🤖 Opus 深读草稿（抽取短视频素材）…")
     details, _ = deep_read_article(article, agent_id=None, full_text=markdown)
     return article, details, agent_id
