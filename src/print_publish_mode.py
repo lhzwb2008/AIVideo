@@ -11,14 +11,14 @@ from __future__ import annotations
 
 def main() -> int:
     from weekend_edu_topics import is_weekend_edu_mode, weekend_default_count
-    from cursor_daily_topics import active_slot_order
+    from cursor_daily_topics import weekday_default_count
 
     if is_weekend_edu_mode():
         n = weekend_default_count()
-        print(f"weekend|{n}|周末科普（Opus 选题，默认 {n} 条）")
+        print(f"weekend|{n}|周末科普 · 默认 {n} 条/天")
     else:
-        n = len(active_slot_order())
-        print(f"weekday|{n}|工作日新闻槽位（默认 {n} 条，大盘概述已关）")
+        n = weekday_default_count()
+        print(f"weekday|{n}|热度优先 · 默认 {n} 条/天")
     return 0
 
 

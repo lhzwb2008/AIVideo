@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""固定五槽位日更：搜索材料 → Opus 5.5 自己定一个观点写稿 → Opus 深读 → 短视频改编。
+"""日更：搜索材料 → Opus 5.5 自己选一件事、定一个观点写稿 → Opus 深读 → 短视频改编。
 
-槽位顺序（每天按序，可接昨日进度续排）：
-  1. astock_market  — A股收盘概述（指数/成交/结构）【日更自动队列已关闭】
-  2. astock_sector  — A股热点与新闻
-  3. domestic       — 国内财经新闻分析
-  4. ai             — AI 新闻热点分析
-  5. world          — 世界财经新闻分析
+默认每天 1 条。不按栏目轮换。
+A股、国内财经、人工智能、世界市场只是可以参考的范围。
+指定槽位时才锁进某一个范围。A股收盘概述不进自动队列。
 """
 
 from __future__ import annotations
@@ -31,7 +28,10 @@ CURSOR_SLOT_ORDER = (
     "world",
 )
 
+OPEN_SLOT = "open"
+
 SLOT_LABEL: dict[str, str] = {
+    "open": "热点自选",
     "astock_market": "A股收盘概述",
     "astock_sector": "A股热点与新闻",
     "domestic": "国内财经新闻分析",
@@ -57,8 +57,13 @@ DAILY_DISABLED_SLOTS = frozenset({ASTOCK_MARKET_SLOT})
 
 
 def active_slot_order() -> tuple[str, ...]:
-    """日更实际会跑的槽（去掉永久关闭的大盘概述）。"""
+    """旧的栏目顺序。日更不再按它轮换，只在指定槽位时使用。"""
     return tuple(s for s in CURSOR_SLOT_ORDER if s not in DAILY_DISABLED_SLOTS)
+
+
+def weekday_default_count() -> int:
+    """日更固定 1 条。不读环境变量，配置没加载也是 1 条。"""
+    return 1
 
 
 def china_now() -> datetime:
@@ -392,7 +397,7 @@ _OFFDAY_DRAFT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 
 def _offday_draft_violations(slot: str, markdown: str) -> list[str]:
-    if slot not in ("domestic", "world") or not should_skip_astock_market_today():
+    if slot not in ("domestic", "world", OPEN_SLOT) or not should_skip_astock_market_today():
         return []
     hits: list[str] = []
     for pat, label in _OFFDAY_DRAFT_PATTERNS:
@@ -658,70 +663,33 @@ def _today_queue_offset() -> int:
     return (CURSOR_SLOT_ORDER.index(slot) + 1) % len(CURSOR_SLOT_ORDER)
 
 
-def discover_cursor_topics(*, target: int = 5) -> list[dict]:
-    """生成今日固定槽位话题列表（不调 Exa、不调 Opus 选题）。"""
+def discover_cursor_topics(*, target: int = 1) -> list[dict]:
+    """今日话题：不锁栏目，搜现在在热的事，范围由模型自己定。"""
     load_env()
-    start = _today_queue_offset()
-    skip_slots: frozenset[str] = DAILY_DISABLED_SLOTS
-    if DAILY_DISABLED_SLOTS:
-        skipped = "」「".join(SLOT_LABEL[s] for s in DAILY_DISABLED_SLOTS)
-        print(
-            f"  ⏭  日更队列已关闭槽位「{skipped}」",
-            flush=True,
-        )
-
+    if target <= 0:
+        target = weekday_default_count()
     if should_skip_astock_market_today():
-        d = china_today()
-        weekday = "六日"[d.weekday() - 5] if d.weekday() >= 5 else ""
-        reason = f"周{weekday}" if weekday else f"{d.isoformat()}（法定节假日）"
-        skipped = "」「".join(SLOT_LABEL[s] for s in OFFDAY_SKIP_SLOTS)
-        print(
-            f"  ⏭  今日非工作日（{reason}），跳过槽位「{skipped}」",
-            flush=True,
-        )
-        skip_slots = skip_slots | OFFDAY_SKIP_SLOTS
-    elif (
-        should_skip_astock_market_before_close()
-        and ASTOCK_MARKET_SLOT not in DAILY_DISABLED_SLOTS
-    ):
-        close_at = astock_market_close_at()
-        now = china_now()
-        print(
-            f"  ⏭  A股尚未收盘（当前 {now.strftime('%H:%M')}，"
-            f"{close_at.strftime('%H:%M')} 前），"
-            f"跳过槽位「{SLOT_LABEL[ASTOCK_MARKET_SLOT]}」",
-            flush=True,
-        )
-        skip_slots = skip_slots | PRE_CLOSE_SKIP_SLOTS
-
-    slots = planned_slots(target, start_offset=start, skip_slots=skip_slots)
+        print("  📅 今天不是 A 股交易日，不写收盘综述", flush=True)
+    print("  📅 热度优先 · 在材料里自己选一件现在最值得讲的事", flush=True)
     today = china_today().isoformat()
     topics: list[dict] = []
-    for i, slot in enumerate(slots, 1):
-        label = SLOT_LABEL[slot]
-        plan = topic_plan_for_slot(slot)
-        row = {
+    for i in range(1, target + 1):
+        topics.append({
             "index": i,
-            "slot": slot,
-            "direction": slot,
-            "cursor_slot": slot,
-            "title_hint": plan.get("title_hint") or f"{today} {label}",
-            "category": SLOT_TO_CATEGORY.get(slot, "ai"),
-            "theme_cluster": plan.get("theme_cluster") or f"cursor_{slot}",
-            "angle": plan.get("angle") or label,
-            "reason": f"固定槽位 #{i}：{label}",
-        }
-        if plan.get("suggested_video_title"):
-            row["suggested_video_title"] = plan["suggested_video_title"]
-        if plan.get("cold_open"):
-            row["cold_open"] = plan["cold_open"]
-        if plan.get("script_mode"):
-            row["script_mode"] = plan["script_mode"]
-        topics.append(row)
+            "slot": OPEN_SLOT,
+            "direction": OPEN_SLOT,
+            "cursor_slot": OPEN_SLOT,
+            "title_hint": f"{today} 现在最值得讲的一件事",
+            "category": "finance",
+            "theme_cluster": "general",
+            "angle": "热点自选",
+            "reason": "在材料里自己选一件现在最热的事",
+        })
     return topics
 
 
 _SLOT_QUERY = {
+    "open": "finance business economy news",
     "astock_market": "A股 收盘 上证指数 深证成指 创业板指 科创50 成交额 涨跌家数",
     "astock_sector": "A股 热点 板块 新闻",
     "domestic": "中国 财经 政策 产业 最新新闻",
@@ -777,9 +745,13 @@ def research_draft_with_opus(slot: str, *, note: str = "") -> str:
         query = f"{query} {expected}"
     print(f"  🔎 {text_model()} 的材料搜索：{query}", flush=True)
     material = _search_material(query)
+    if slot == OPEN_SLOT:
+        scope = "【选题】在材料里选一件现在最值得讲的事。讲什么、怎么组织，由你决定。\n"
+    else:
+        scope = f"【话题范围】{SLOT_LABEL.get(slot, slot)}。在材料里自己选一件最值得讲的事。\n"
     user = (
         f"【当前日期】{china_today().isoformat()}（北京时间）\n"
-        f"【话题范围】{SLOT_LABEL.get(slot, slot)}。在材料里自己选一件最值得讲的事。\n"
+        + scope
     )
     if slot == "astock_market":
         user += (
@@ -792,8 +764,17 @@ def research_draft_with_opus(slot: str, *, note: str = "") -> str:
             f"A股内容必须对得上最近已收盘交易日 {expected}。"
             "正文第一行写 `交易日：YYYY-MM-DD`。不要用往年同月同日的旧闻。\n"
         )
-    if slot in ("domestic", "world") and should_skip_astock_market_today():
+    if slot in ("domestic", "world", OPEN_SLOT) and should_skip_astock_market_today():
         user += "今天不是 A 股交易日，不要写指数收盘、点位、成交额、涨跌家数。\n"
+    if slot == OPEN_SLOT:
+        try:
+            from batch_aivideo import published_titles_for_dedup
+
+            recent = [t for t in published_titles_for_dedup(days=21, limit=8) if t.strip()]
+        except Exception:  # noqa: BLE001
+            recent = []
+        if recent:
+            user += "近期已经做过这些，换一件不同的事：\n" + "\n".join(f"- {t}" for t in recent[:8]) + "\n"
     if note.strip():
         user += f"\n{note.strip()}\n"
     user += "\n【搜到的材料】\n" + material
@@ -919,7 +900,7 @@ def build_cursor_topic_research(
     """搜索材料后由 Opus 写草稿，再深读细节。返回 (article, details, agent_id)。"""
     del on_assistant
     slot = str(topic.get("slot") or topic.get("cursor_slot") or topic.get("direction") or "").strip()
-    if slot not in CURSOR_SLOT_ORDER:
+    if slot not in SLOT_LABEL and slot not in CURSOR_SLOT_ORDER:
         raise ValueError(f"话题缺少有效 cursor 槽位: {topic}")
 
     markdown = research_draft_with_opus(slot)
@@ -1017,7 +998,7 @@ def build_cursor_topic_research(
         "summary_zh": markdown[:500],
         "thesis": title,
         "key_facts": [],
-        "narrative_arc": "A股每日收盘报盘",
+        "narrative_arc": "财经热点" if slot == OPEN_SLOT else SLOT_LABEL.get(slot, "财经热点"),
         "source_type": f"cursor:{slot}",
         "_cursor_draft": str(draft_path),
         "_compliance_relaxed": True,

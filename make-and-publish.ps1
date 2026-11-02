@@ -164,7 +164,7 @@ if ($RemainingArgs.Count -gt 0 -and $RemainingArgs[0] -like '--*') {
         $Extra = @($RemainingArgs | Select-Object -Skip 1)
     }
 } else {
-    $Count = if ($env:AIVIDEO_MAX_VIDEOS_PER_RUN) { [string]$env:AIVIDEO_MAX_VIDEOS_PER_RUN } else { [string]$DefaultCount }
+    $Count = '1'
     $Extra = @()
 }
 

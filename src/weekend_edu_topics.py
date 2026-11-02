@@ -27,51 +27,33 @@ EDU_SLOT_LABEL: dict[str, str] = {
     "valuation": "估值与计算科普",
 }
 
-EDU_PICK_SYSTEM = """你是「AI财知道」周末财经科普栏目的选题编辑。
-观众是完全不懂财经的小白；每条话题应能做成 3–4 分钟竖屏科普短视频。
-封面标题要像「反常故事/生活痛点」，不要像金融课目录。
-只输出一个严格 JSON 对象，不要 markdown、不要解释。"""
+EDU_PICK_SYSTEM = """你是「AI财知道」周末财经科普的选题编辑。
+只选一个值得讲清楚的概念。标题和角度由你定，不要写成「X是什么」。
+不选当日新闻，不荐股。只输出一个严格 JSON 对象，不要 markdown、不要解释。"""
 
 EDU_PICK_USER = """【今天】{today}
 【需要选题数量】{count}
 {category_hint}
-【栏目参考】（概念可属下列栏目，但标题不要写成教材目录）
-- basic：财经基础（宏观指标、财务术语、市场常识）——优先「钱不经花/成绩单/失业」等体感话题
-- quant：量化入门（风险、回撤、波动等）——优先「为什么回测赚钱实盘亏」「坐高铁还是过山车」等反差
-- valuation：估值与计算——优先「公司值多少/账上有钱却没现金」等结果导向，少写纯公式名
+栏目只是归类：basic 基础，quant 量化，valuation 估值。选哪个由你定。
 
-【近 {dedup_days} 天已发布/已制作的标题（禁止重复、禁止换皮相似）】
+【近 {dedup_days} 天已做过的标题，换一个概念】
 {recent_titles}
 
-【已用过的科普概念 id（同一概念换皮也算重复，禁止再选）】
+【已用过的概念 id，不要再选】
 {used_concepts}
 {reject_block}
-【标题与选题要求·流量优先】
-1. 每个话题 12–28 字，聚焦**一个**概念；标题必须是问句，但**禁止**以「X是什么」「X怎么算」「X到底是个啥」做主结构
-2. 优先句式（按吸引力排序）：
-   - 反常/后果：「为什么……却……」「……怎么把……搞崩/砸了」
-   - 体感痛点：「钱为啥越来越不经花」「为什么涨了工资却更慌」
-   - 对比误解：「光看收益够不够」「成交量大就等于活跃吗」
-3. 可埋入可感知物体/场景（工资、房租、奶茶店、过山车、坑、玻璃等），少用纯术语当标题主角
-4. 不要当日新闻、不要个股、不要荐股；概念讲解可借用**虚构或常识级**场景，不要冒充今天盘面
-4.1 **炸点优先**：优先选能算出「普通人多亏/少赚多少钱」或有强烈反常识的概念（如「存5年定期反而亏了购买力」）；讲完只能让人点头「哦原来如此」、算不出任何个人账的概念往后放
-5. **科普概念近似永不重复**：CPI/通胀、DCF、最大回撤、夏普、PE/PB 等已讲过的概念禁止再做；换问法也算重复
-6. count=1 时选 1 个与历史差异最大、最值得做的**全新**概念即可
-7. count≥3 时尽量覆盖 basic / quant / valuation 三类各至少 1 个，且三类概念互不重叠
-8. theme_cluster 必须用 edu_ 开头的英文 snake_case，且与已用概念 id 不重复
-9. 差示例（禁止）：「PB市净率是什么」「DCF估值怎么算」「因子投资是什么」
-10. 好示例（学习句式，勿照抄）：「为什么账上赚钱却掏不出工资」「回测赚钱实盘为啥常亏」「光看收益够不够判断策略」
+每个话题只讲一个概念。theme_cluster 用 edu_ 开头的英文。category 只能是 basic、quant、valuation 之一。
 
 输出 JSON：
 {{
   "topics": [
     {{
       "title": "话题标题",
-      "category": "basic|quant|valuation",
-      "theme_cluster": "edu_pe_ratio",
-      "cold_open": "冷开场一句（≤50字，生活场景+反差）",
+      "category": "basic",
+      "theme_cluster": "edu_example",
+      "cold_open": "开场一句",
       "angle": "讲解角度",
-      "reason": "为什么选它、与历史如何区分"
+      "reason": "为什么现在值得讲"
     }}
   ]
 }}
@@ -89,11 +71,8 @@ def is_weekend_edu_mode(d: date | None = None) -> bool:
 
 
 def weekend_default_count() -> int:
-    raw = os.environ.get("AIVIDEO_WEEKEND_MAX_VIDEOS", "3").strip()
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return 3
+    """周末固定 1 条。不读环境变量，配置没加载也是 1 条。"""
+    return 1
 
 
 def edu_dedup_days() -> int:

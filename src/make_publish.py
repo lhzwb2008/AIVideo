@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""中文流水线：工作日五槽位新闻 / 周末三槽位科普 → Opus 深读+改编 → 生图合成发布。
+"""中文流水线：工作日热点自选 / 周末科普 → Opus 深读+改编 → 生图合成发布。
 
-工作日固定顺序（日更默认跳过 A股收盘概述）：
-  A股热点板块 → 国内财经 → AI 热点 → 世界财经
-
-周末：Opus 动态科普选题（基础/量化/估值），与新闻槽位分离。
+工作日默认 1 条。不按栏目轮换，A股、国内、AI、世界只作参考。
+周末默认 1 条科普，概念不与近期重复。
 """
 
 from __future__ import annotations
@@ -19,9 +17,9 @@ import cost_tracker
 from batch_aivideo import append_history_from_script
 from cursor_daily_topics import (
     SLOT_LABEL,
-    active_slot_order,
     build_cursor_topic_research,
     discover_cursor_topics,
+    weekday_default_count,
 )
 from paths import ROOT
 from publish_pipeline import log, process_topic, recover_missing_forum_packs
@@ -37,7 +35,7 @@ from weekend_edu_topics import (
 
 
 def _default_count() -> int:
-    return weekend_default_count() if is_weekend_edu_mode() else len(active_slot_order())
+    return weekend_default_count() if is_weekend_edu_mode() else weekday_default_count()
 
 
 def _slot_label(slot: str) -> str:
@@ -65,18 +63,14 @@ def main() -> int:
     os.environ.setdefault("AIVIDEO_COMPLIANCE_RELAXED", "1")
     weekend = is_weekend_edu_mode()
     default_count = _default_count()
-    mode_desc = (
-        "周末科普教育（基础/量化/估值）"
-        if weekend
-        else "工作日五槽位新闻"
-    )
+    mode_desc = "周末科普" if weekend else "工作日热点自选"
     parser = argparse.ArgumentParser(
         description=f"AI财知道：{mode_desc} → Opus 改编 → 发布"
     )
     parser.add_argument(
         "--count",
         type=int,
-        default=int(os.environ.get("AIVIDEO_MAX_VIDEOS_PER_RUN", str(default_count))),
+        default=default_count,
         help=f"本次制作条数（默认 {default_count}）",
     )
     parser.add_argument("--dry-run", action="store_true", help="只预演发布参数")
@@ -88,8 +82,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    max_slots = 99 if weekend else len(active_slot_order())
-    target = max(1, min(args.count, max_slots))
+    target = max(1, args.count)
     topics = _discover_topics(target=target)
     if not topics:
         log("没有可用槽位/话题。")
@@ -97,10 +90,10 @@ def main() -> int:
 
     pipeline_mode = "weekend_edu" if weekend else "cursor_daily_slots"
     log(f"模式：{mode_desc}")
-    log(
-        f"本次 {target} 条；顺序："
-        + " → ".join(_slot_label(t["slot"]) for t in topics)
-    )
+    if weekend:
+        log(f"本次 {target} 条科普")
+    else:
+        log(f"本次 {target} 条；在材料里自己选现在最值得讲的事")
     if weekend:
         log("调研：Opus 动态选题 + Opus 科普写稿 | 改编：Opus 深读+短视频脚本")
     else:

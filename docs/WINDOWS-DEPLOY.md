@@ -109,7 +109,7 @@ WECHAT_DRAFT_ONLY=1
 
 - [ ] 根据实际上线渠道调整开关（未开的渠道不会发布）
 - [ ] 确认 `LLM_BROWSER_MODEL`（抖音/小红书/视频号 LLM 填表）
-- [ ] 确认 `AIVIDEO_MAX_VIDEOS_PER_RUN`（工作日默认 4 槽 / 周末 3）
+- [ ] 确认 `AIVIDEO_MAX_VIDEOS_PER_RUN`（工作日默认 1 条）和 `AIVIDEO_WEEKEND_MAX_VIDEOS`（周末默认 1 条）
 
 ### 4. 登录各平台 Cookie（RDP 桌面内执行）
 
