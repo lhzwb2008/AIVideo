@@ -333,7 +333,7 @@ def _clean_art(raw) -> dict | None:
 
 
 def planner_model() -> str:
-    return os.environ.get("AIVIDEO_EXPLAINER_MODEL", "").strip() or os.getenv("KIRO_TEXT_MODEL", "claude-opus-5.5")
+    return os.environ.get("AIVIDEO_EXPLAINER_MODEL", "").strip() or os.getenv("KIRO_TEXT_MODEL", "grok-4.7")
 
 
 def _pull_first_cue(out: dict) -> None:

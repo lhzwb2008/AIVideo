@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   Weekday: news slots (default 1, AIVIDEO_MAX_VIDEOS_PER_RUN).
-  Weekend: Opus dynamic edu topics (default 1, AIVIDEO_WEEKEND_MAX_VIDEOS).
+  Weekend: Kiro dynamic edu topics (default 1, AIVIDEO_WEEKEND_MAX_VIDEOS).
 
   NOTE: keep this file ASCII-only. Windows PowerShell 5.1 reads .ps1 as the
   system ANSI codepage (e.g. GBK); non-ASCII chars here can break parsing.

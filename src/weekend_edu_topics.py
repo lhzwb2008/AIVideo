@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""周末科普教育选题：Opus 根据历史动态选题，不写死话题池。
+"""周末科普教育选题：Kiro 根据历史动态选题，不写死话题池。
 
 与工作日新闻槽位分离；Windows 主入口 make-and-publish.ps1 同样走本模块。
 """
@@ -186,7 +186,7 @@ def _opus_pick_topics(
     category: str | None = None,
     extra_reject: list[str] | None = None,
 ) -> list[dict]:
-    """让 Opus 根据历史动态提出科普话题。"""
+    """让 Kiro 根据历史动态提出科普话题。"""
     from theme_clusters import infer_edu_concept, infer_theme_cluster
 
     load_env()
@@ -290,7 +290,7 @@ def _opus_pick_topics(
         print(f"  ⚠️  选题校验未通过（{attempt + 1}/{max_attempts}），重试…", flush=True)
 
     raise RuntimeError(
-        f"Opus 未能提出 {count} 个不重复科普话题（近 {edu_dedup_days()} 天已有 {len(recent)} 条历史，"
+        f"Kiro 未能提出 {count} 个不重复科普话题（近 {edu_dedup_days()} 天已有 {len(recent)} 条历史，"
         f"{len(used_concepts)} 个已用概念）"
     )
 
@@ -355,13 +355,13 @@ def _row_to_topic(row: dict, *, index: int) -> dict:
         "cold_open": plan["cold_open"],
         "script_mode": plan["script_mode"],
         "suggested_video_title": plan["suggested_video_title"],
-        "reason": row.get("reason") or f"Opus 选题 · {EDU_SLOT_LABEL.get(cat, cat)}",
+        "reason": row.get("reason") or f"Kiro 选题 · {EDU_SLOT_LABEL.get(cat, cat)}",
         "mode": "weekend_edu",
     }
 
 
 def discover_weekend_edu_topics(*, target: int | None = None) -> list[dict]:
-    """周末科普：Opus 一次提出 target 条不重复话题。"""
+    """周末科普：Kiro 一次提出 target 条不重复话题。"""
     target = target if target is not None else weekend_default_count()
     target = max(1, target)
     recent = _recent_titles_for_pick()
@@ -397,7 +397,7 @@ def run_edu_draft(
     agent_id: str | None = None,
     on_assistant=None,
 ) -> tuple[str, str, str]:
-    """Opus 写科普稿。返回 (markdown, agent_id, status)。"""
+    """Kiro 写科普稿。返回 (markdown, agent_id, status)。"""
     del agent_id, on_assistant
     title = str(topic.get("title_hint") or topic.get("title") or "").strip()
     slot = str(topic.get("slot") or "edu_basic")
@@ -411,8 +411,8 @@ def run_edu_draft(
         max_tokens=6000,
     ).strip()
     if not body:
-        raise RuntimeError(f"Opus 未返回科普正文（slot={slot}）")
-    return body, "", "OPUS"
+        raise RuntimeError(f"Kiro 未返回科普正文（slot={slot}）")
+    return body, "", "KIRO"
 
 
 def _extract_title(markdown: str, fallback: str) -> str:
@@ -429,7 +429,7 @@ def build_weekend_edu_research(
     agent_id: str | None = None,
     on_assistant=None,
 ) -> tuple[dict, dict, str | None]:
-    """科普稿由 Opus 写成，再深读。"""
+    """科普稿由 Kiro 写成，再深读。"""
     slot = str(topic.get("slot") or "edu_basic")
     title_hint = str(topic.get("title_hint") or "").strip()
     markdown, agent_id, status = run_edu_draft(
@@ -487,6 +487,6 @@ def build_weekend_edu_research(
     if video_title:
         article["_suggested_video_title"] = video_title
 
-    print("  🤖 Opus 深读科普草稿（抽取短视频素材）…")
+    print("  🤖 Kiro 深读科普草稿（抽取短视频素材）…")
     details, _ = deep_read_article(article, agent_id=None, full_text=markdown)
     return article, details, agent_id

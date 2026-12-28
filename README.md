@@ -1,6 +1,6 @@
 # AI财知道
 
-**每天一个 AI 财经为什么**。Cursor Cloud Agent 联网调研 + Claude Opus 深读改编，Cursor Grok 生图、百炼万相备用，本地 TTS + ffmpeg 合成竖屏视频，自动发布国内多平台。
+**每天一个 AI 财经为什么**。Exa 搜集材料，Kiro 写稿和改编，Cursor Grok 生图、百炼万相备用，本地 TTS + ffmpeg 合成竖屏视频，自动发布国内多平台。
 
 > **运行环境：Windows**（定时任务日更）。完整部署见 [docs/WINDOWS-DEPLOY.md](docs/WINDOWS-DEPLOY.md)。
 
@@ -24,7 +24,7 @@
 ## 内容策略
 
 - **工作日**：默认 1 条。只做 A 股热点和新闻，先报道再评论；不写海外和其他议题
-- **周末**：Opus 动态科普选题（基础 / 量化 / 估值），概念级去重；标题优先故事/后果钩子，避免「X是什么」教材腔
+- **周末**：Kiro 动态科普选题（基础 / 量化 / 估值），概念级去重；标题优先故事/后果钩子，避免「X是什么」教材腔
 - 工作日封面标题优先「反常事件 + 可感知钩子」；风格校验 + 合规红线（禁股票代码/荐股等，见 `research.py`）
 
 ## 子栏目（同一主账号下的频道）
@@ -44,7 +44,7 @@
 默认 `AIVIDEO_VISUAL_MODE=explainer`：漫画插图 + 动态 PPT 动画 + 自动配乐，和 NBA-AI-Video 同一套。
 
 - **白板手绘** 方格纸底，圆珠笔线条 + 黄/紫/珊瑚/青绿四支同明度荧光笔，手写体（`assets/fonts` 霞鹜漫黑）
-- **导演稿**（`explainer_plan.py`，默认 Claude Opus 5.5）：每页从 8 种版式（大数字/对比/柱状/表格/时间线/因果链/要点/引言）里挑，
+- **导演稿**（`explainer_plan.py`，默认 Kiro Grok 4.7）：每页从 8 种版式（大数字/对比/柱状/表格/时间线/因果链/要点/引言）里挑，
   同时定插图画面和运镜、每页能量、转场、3-5 个金句（气氛点）、结尾「今天记住」卡，以及每段配音语气和转折句的情绪标签。数字必须出自口播或原文
 - **口播稿**（`research.py` 的 `ADAPT_SCRIPT_PROMPT`）：一期 2-3 分钟的主播节目，必须有问题、有观点、有结论，结构由模型按话题自定；
   有人物和场景、有梗有态度。`cold_open`（开场白）+ 各页 `narration` 依次拼起来就是一字不差的配音稿，页标题只上屏不念；
@@ -53,7 +53,7 @@
 - **动效**：每页一张漫画插图先整幅砸入、说到数据前收成分格；转场（斜切擦屏/横甩/冲镜/白闪）、震屏、速度线、漏光、颗粒，60fps；
   金句到点白闪 + 震屏 + 重低音
 - **配乐**（`explainer_score.py`）：按每页能量程序合成，音效按画面事件卡点，人声出来自动压低音乐，响度 -14 LUFS
-- 用系统 Chrome（`LOCAL_CHROME_PATH`）逐帧渲染，失败自动退回 `comic`（Cursor / 万相 漫画图 + 静态合成）
+- 用系统 Chrome（`LOCAL_CHROME_PATH`）逐帧渲染，失败自动退回 `comic`（Cursor 或万相漫画图 + 静态合成）
 - 开关：`AIVIDEO_EXPLAINER_ART`（插图）、`AIVIDEO_EXPLAINER_SCORE`（配乐）、`AIVIDEO_EXPLAINER_FPS`
 - 单独预览：`.venv\Scripts\python.exe src\explainer_compose.py logs\zh\last_script_xxx.json --preview`
 
@@ -67,7 +67,7 @@
 
 ## 流程
 
-`make-and-publish.ps1` → `src/make_publish.py`：选题写稿 → Opus 深读改编 → 动画合成（explainer）→ 各平台发布 → 归档。
+`make-and-publish.ps1` → `src/make_publish.py`：选题写稿 → Kiro 深读改编 → 动画合成（explainer）→ 各平台发布 → 归档。
 
 中间产物在 `logs/zh/`（如 `last_script_*.json`、`article_history.json`）；成片在 `output/zh/`，成功后归档到 `archive/published/YYYYMMDD/zh/`。
 
@@ -75,8 +75,8 @@
 
 | 步骤 | 服务 | 模型 |
 |------|------|------|
-| 写稿 | Cursor Cloud Agent | `CURSOR_MODEL_ID`（默认 `grok-4.7`） |
-| 评审 / 改编 | Kiro CLI (ACP) | `KIRO_TEXT_MODEL` |
+| 工作日搜索 | Exa | `EXA_API_KEY` |
+| 写稿 / 评审 / 改编 | Kiro CLI (ACP) | `KIRO_TEXT_MODEL` |
 | 生图 | Cursor / 万相 | `CURSOR_IMAGE_MODEL / WAN_IMAGE_MODEL` |
 | TTS | 豆包声音复刻 / DashScope CosyVoice | `TTS_PROVIDER` |
 
@@ -86,7 +86,7 @@
 src/
   make_publish.py         # 中文一键制作发布编排
   weekend_edu_topics.py   # 周末科普选题与去重
-  cursor_daily_topics.py  # 工作日新闻槽位与 Cursor 写稿
+  cursor_daily_topics.py  # 工作日新闻槽位、Exa 搜索与 Kiro 写稿
   research.py             # 深读 → 改编（含校验）
   theme_clusters.py       # 概念簇 / 科普概念去重
   batch_aivideo.py        # 选题历史

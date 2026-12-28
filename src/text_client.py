@@ -7,7 +7,7 @@ from kiro_client import complete
 
 
 def text_model() -> str:
-    return os.environ.get("KIRO_TEXT_MODEL", "").strip() or "claude-opus-5.5"
+    return os.environ.get("KIRO_TEXT_MODEL", "").strip() or "grok-4.7"
 
 
 def text_timeout() -> float:

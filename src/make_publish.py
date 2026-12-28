@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""中文流水线：工作日热点自选 / 周末科普 → Opus 深读+改编 → 生图合成发布。
+"""中文流水线：工作日热点自选 / 周末科普 → Kiro 深读+改编 → 生图合成发布。
 
 工作日默认 1 条。不按栏目轮换，A股、国内、AI、世界只作参考。
 周末默认 1 条科普，概念不与近期重复。
@@ -65,7 +65,7 @@ def main() -> int:
     default_count = _default_count()
     mode_desc = "周末科普" if weekend else "工作日热点自选"
     parser = argparse.ArgumentParser(
-        description=f"AI财知道：{mode_desc} → Opus 改编 → 发布"
+        description=f"AI财知道：{mode_desc} → Kiro 改编 → 发布"
     )
     parser.add_argument(
         "--count",
@@ -78,7 +78,7 @@ def main() -> int:
     parser.add_argument(
         "--draft-only",
         action="store_true",
-        help="只跑写稿+Opus 深读，不生成视频（调试用）",
+        help="只跑写稿+Kiro 深读，不生成视频（调试用）",
     )
     args = parser.parse_args()
 
@@ -95,9 +95,9 @@ def main() -> int:
     else:
         log(f"本次 {target} 条；只做 A 股热点和新闻")
     if weekend:
-        log("调研：Opus 动态选题 + Opus 科普写稿 | 改编：Opus 深读+短视频脚本")
+        log("调研：Kiro 动态选题 + Kiro 科普写稿 | 改编：Kiro 深读+短视频脚本")
     else:
-        log("调研写稿：搜索材料后 Opus 自己定一个观点 | 改编：Opus 拆页")
+        log("调研写稿：搜索材料后 Kiro 自己定一个观点 | 改编：Kiro 拆页")
 
     run_start = time.time()
     made: list[dict] = []

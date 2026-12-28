@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""日更：搜索材料 → Opus 5.5 自己选一件事、定一个观点写稿 → Opus 深读 → 短视频改编。
+"""日更：搜索材料 → Kiro 自己选一件事、定一个观点写稿 → Kiro 深读 → 短视频改编。
 
 默认每天 1 条。不按栏目轮换。
 A股、国内财经、人工智能、世界市场只是可以参考的范围。
@@ -418,7 +418,7 @@ def _slot_prompt(slot: str) -> str:
 
 
 def topic_plan_for_slot(slot: str, *, d: date | None = None) -> dict:
-    """各槽位写入 _topic_plan，供 Opus 改编时约束形态。"""
+    """各槽位写入 _topic_plan，供 Kiro 改编时约束形态。"""
     d = d or china_today()
     if slot == "astock_market":
         return {
@@ -738,7 +738,7 @@ def _search_material(query: str) -> str:
 
 
 def research_draft_with_opus(slot: str, *, note: str = "") -> str:
-    """搜索材料后由 Opus 写成草稿。报盘槽位仍要求写明交易日和盘面数字。"""
+    """搜索材料后由 Kiro 写成草稿。报盘槽位仍要求写明交易日和盘面数字。"""
     from text_client import chat_complete, text_model
 
     if slot not in _SLOT_PROMPTS and slot not in SLOT_LABEL:
@@ -784,7 +784,7 @@ def research_draft_with_opus(slot: str, *, note: str = "") -> str:
     user += "\n【搜到的材料】\n" + material
     body = chat_complete(system=_OPUS_DRAFT_SYSTEM, user=user, max_tokens=6000).strip()
     if len(body) < 200:
-        raise RuntimeError(f"Opus 草稿过短（{len(body)} 字）")
+        raise RuntimeError(f"Kiro 草稿过短（{len(body)} 字）")
     return body
 
 
@@ -901,18 +901,18 @@ def build_cursor_topic_research(
     agent_id: str | None = None,
     on_assistant=None,
 ) -> tuple[dict, dict, str | None]:
-    """搜索材料后由 Opus 写草稿，再深读细节。返回 (article, details, agent_id)。"""
+    """搜索材料后由 Kiro 写草稿，再深读细节。返回 (article, details, agent_id)。"""
     del on_assistant
     slot = str(topic.get("slot") or topic.get("cursor_slot") or topic.get("direction") or "").strip()
     if slot not in SLOT_LABEL and slot not in CURSOR_SLOT_ORDER:
         raise ValueError(f"话题缺少有效 cursor 槽位: {topic}")
 
     markdown = research_draft_with_opus(slot)
-    status = "OPUS"
+    status = "KIRO"
     violations = _offday_draft_violations(slot, markdown)
     if violations:
         print(
-            f"  ⚠️  草稿含非交易日禁写内容（{', '.join(violations)}），让 Opus 重写…",
+            f"  ⚠️  草稿含非交易日禁写内容（{', '.join(violations)}），让 Kiro 重写…",
             flush=True,
         )
         markdown = research_draft_with_opus(
@@ -932,7 +932,7 @@ def build_cursor_topic_research(
         td_issues = _trading_date_violations(markdown)
         if td_issues:
             print(
-                f"  ⚠️  草稿交易日不合格（{'; '.join(td_issues)}），让 Opus 重写…",
+                f"  ⚠️  草稿交易日不合格（{'; '.join(td_issues)}），让 Kiro 重写…",
                 flush=True,
             )
             markdown = research_draft_with_opus(slot, note=_trading_date_rewrite_prompt(td_issues))
@@ -953,7 +953,7 @@ def build_cursor_topic_research(
         "title_hint": topic.get("title_hint"),
     }
     draft_path = _save_draft(slot, markdown, meta)
-    print(f"  ✓ Opus 草稿已保存: {draft_path} ({len(markdown)} 字)")
+    print(f"  ✓ Kiro 草稿已保存: {draft_path} ({len(markdown)} 字)")
 
     plan = topic_plan_for_slot(slot)
     for key in (
@@ -995,7 +995,7 @@ def build_cursor_topic_research(
         "title": title,
         "question_title": "",
         "url": f"cursor-draft://{draft_path.name}",
-        "site": "opus-search",
+        "site": "kiro-search",
         "author": meta["model"],
         "published_at": (trading_day or china_today()).isoformat(),
         "language": "zh",
@@ -1011,6 +1011,6 @@ def build_cursor_topic_research(
     if video_title:
         article["_suggested_video_title"] = video_title
 
-    print("  🤖 Opus 深读草稿（抽取短视频素材）…")
+    print("  🤖 Kiro 深读草稿（抽取短视频素材）…")
     details, _ = deep_read_article(article, agent_id=None, full_text=markdown)
     return article, details, agent_id

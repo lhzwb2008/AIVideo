@@ -5,8 +5,6 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
-import hashlib
-import re
 import json
 import os
 import subprocess
@@ -26,8 +24,6 @@ def prepare() -> None:
     load_locale_env("zh")
     if not os.environ.get("KIRO_API_KEY", "").startswith("ksk_"):
         raise CheckFailed("missing or invalid KIRO_API_KEY")
-    # A partially updated checkout must not fall back to the old endpoints.
-    os.environ.pop("AIHUBMIX_API_KEY", None)
     from kiro_client import complete
 
     if not callable(complete):
@@ -71,6 +67,23 @@ def check_vision() -> str:
     if json.loads(reply) != {"color": "green"}:
         raise CheckFailed("incorrect color or JSON fields")
     return "green sample verified"
+
+
+def check_draft() -> str:
+    from unittest.mock import patch
+    import cursor_daily_topics as topics
+
+    material = (
+        "国内一处虚构的苹果合作社对比了两批各一千箱苹果的运输记录。"
+        "老包装每箱两元，运输后有八十箱碰伤。新包装每箱三元，只有二十箱碰伤。"
+        "碰伤的每箱只能降价二十元卖给果汁厂。两次运距、天气和水果品种相同。"
+        "负责人提醒，换包装是否划算取决于损耗和降价幅度。"
+    )
+    with patch.object(topics, "_search_material", return_value=material):
+        draft = topics.research_draft_with_opus("domestic", note="这是虚构商业案例，请明确说明。")
+    if len(draft.strip()) < 200 or "苹果" not in draft:
+        raise CheckFailed("invalid finance draft")
+    return "finance draft verified"
 
 
 def check_image() -> str:
@@ -125,58 +138,33 @@ def error_hint(exc: Exception) -> str:
     return "client or response validation failed"
 
 
-def diagnose() -> None:
-    """Synthetic text-only probes. Print only fixed labels and model identifiers."""
+def diagnose() -> int:
+    """Probe the configured model without sending local material or logging credentials."""
     import kiro_client as client
     from text_client import text_model
-    key = os.environ["KIRO_API_KEY"].strip()
-    print("Key fingerprint (sha256 prefix):", hashlib.sha256(key.encode()).hexdigest()[:10], flush=True)
-    original = client._rpc_error
-    terms = (
-        "unauthorized", "forbidden", "anonymous", "accessdenied", "exception", "blocked",
-        "denied", "unsupported", "invalid", "api key", "expired", "authentication",
-        "unauthenticated", "permission", "not permitted", "account", "subscription",
-        "country", "region", "geographic", "location", "territory", "ip address",
-        "available", "plan", "model", "profile", "endpoint", "service", "internal",
-        "connection", "timeout", "network", "failed to send", "stream", "response",
-        "rate limit", "throttl", "quota", "limit", "billing", "credit", "exceeded",
-        "request", "token", "validation", "retry", "bad gateway", "cloudfront",
-        "cloudflare", "error", "transport", "refused", "context", "capacity", "overloaded",
-    )
-
-    def diagnostic_error(method, error):
-        detail = str(error).replace(key, "").lower()
-        tags = [t for t in terms if t in detail]
-        statuses = re.findall(r"\b[45]\d\d\b", detail)
-        print("RPC indicators:", ", ".join(tags + statuses[:3]), flush=True)
-        original(method, error)
-
-    client._rpc_error = diagnostic_error
     os.environ["KIRO_MAX_ATTEMPTS"] = "1"
     try:
-        for model in dict.fromkeys([text_model(), "auto", "grok-4.7"]):
-            print("Testing Kiro", model if re.fullmatch(r"[a-z0-9.-]{1,36}", model) else "default", flush=True)
-            try:
-                value = client.complete(system="Reply with OK only.", user="Say OK.",
-                                        model=model, timeout=90, max_tokens=40)
-                print("[PASS]" if value.strip().upper().startswith("OK") else "[FAIL] response", flush=True)
-            except Exception as exc:
-                print("[FAIL]", error_hint(exc), flush=True)
-            else:
-                break
-    finally:
-        client._rpc_error = original
+        prepare()
+        value = client.complete(system="Reply with OK only.", user="Say OK.",
+                                model=text_model(), timeout=90, max_tokens=40)
+        if not value.strip().upper().startswith("OK"):
+            raise CheckFailed("unexpected response")
+    except Exception as exc:
+        print("[FAIL] Kiro", error_hint(exc))
+        return 1
+    print("[PASS] Kiro")
+    return 0
 
 
 def main() -> int:
     if sys.argv[1:] == ["--diagnose"]:
-        prepare()
-        diagnose()
-        return 0
+        return diagnose()
     tests = {"--text": check_text, "--vision": check_vision, "--image": check_image}
+    if "--draft" in sys.argv:
+        tests["--draft"] = check_draft
     selected = set(sys.argv[1:]) or set(tests)
     if not selected.issubset(tests):
-        print("Usage: python scripts/check-kiro.py [--text] [--vision] [--image] or --diagnose")
+        print("Usage: python scripts/check-kiro.py [--text] [--vision] [--image] [--draft] or --diagnose")
         return 2
     failed = False
     for flag, run in [("--setup", prepare), *tests.items()]:
