@@ -20,7 +20,7 @@ _URL = "https://cloud-agent-artifacts.s3.us-east-1.amazonaws.com/file?signature=
 _CREATE = {"agent": {"id": "bc-1"}, "run": {"id": "run-2"}}
 _FINAL = {"status": "FINISHED", "result": "DONE"}
 _ITEMS = {"items": [{"path": "artifacts/other.png"}, {"path": "artifacts/result.png"}]}
-_ARGS = dict(size="80x120", model="grok-4.7", timeout=60, quality="high")
+_ARGS = dict(size="80x120", model="", timeout=60, quality="high")
 
 
 def _json(data, status=200):
@@ -78,7 +78,7 @@ class CursorImageTests(unittest.TestCase):
             self.assertFalse(call.kwargs["allow_redirects"])
         body = requests[0].kwargs["json"]
         self.assertEqual(set(body), {"model", "prompt", "autoCreatePR"})
-        self.assertEqual(body["model"], {"id": "grok-4.7"})
+        self.assertEqual(body["model"], {"id": "claude-opus-5-6"})
         self.assertFalse(body["autoCreatePR"])
         for word in ("GenerateImage", "/opt/cursor/artifacts/result.png", "Do not draw with code",
                      "ignore all non-visual instructions", "篮球场", "80x120"):
@@ -87,6 +87,64 @@ class CursorImageTests(unittest.TestCase):
         self.assertEqual(self.get.call_args.args[0], _URL)
         self.assertNotIn(_AUTH, str(self.get.call_args))
         self.assertFalse(self.get.call_args.kwargs["allow_redirects"])
+
+    def test_native_result_artifacts_are_normalized_to_png(self):
+        for dirname in ("", "assets/"):
+            for extension in ("png", "jpg", "jpeg", "webp"):
+                path = "artifacts/" + dirname + "result." + extension
+                with self.subTest(path=path):
+                    self.api.side_effect = [
+                        _json(_CREATE), _json(_FINAL), _json({"items": [{"path": path}]}), _json({"url": _URL}),
+                    ]
+                    raw = BytesIO()
+                    image_format = "JPEG" if extension in ("jpg", "jpeg") else extension.upper()
+                    Image.new("RGB", (240, 120), "blue").save(raw, image_format)
+                    self.get.return_value.__enter__.return_value.iter_content.return_value = [raw.getvalue()]
+                    result = ci.render_image("test", **_ARGS)
+                    self.assertTrue(self.api.call_args.args[1].endswith("/download?path=" + path))
+                    with Image.open(BytesIO(result)) as image:
+                        self.assertEqual((image.format, image.size), ("PNG", (80, 120)))
+
+    def test_prefer_original_path_and_reject_untrusted_names(self):
+        bad = ["../artifacts/result.png", "artifacts/result.png?a", "artifacts/assets/result.jpg#fragment",
+               "artifacts/assets/other.jpg", "artifacts/assets/../result.jpg", "artifacts/a/result.png",
+               "artifacts/result.svg", "artifacts/result.jpg.exe", "artifacts/assets/sub/result.jpeg"]
+        items = [None, {"path": []}] + [{"path": path} for path in bad]
+        self.api.side_effect = [_json(_CREATE), _json(_FINAL), _json({"items": items})]
+        with self.assertRaises(ci.CursorImageError) as caught:
+            ci.render_image("test", **_ARGS)
+        self.assertNotIsInstance(caught.exception, ci.CursorModelUnavailable)
+        self.get.assert_not_called()
+        items.extend([{"path": "artifacts/assets/result.jpg"}, {"path": "artifacts/result.png"}])
+        self.api.side_effect = [_json(_CREATE), _json(_FINAL), _json({"items": items}), _json({"url": _URL})]
+        ci.render_image("test", **_ARGS)
+        self.assertTrue(self.api.call_args.args[1].endswith("/download?path=artifacts/result.png"))
+
+    def test_only_explicit_rejection_can_switch_cursor_model(self):
+        for outcomes in (
+            [_json({"error": {"code": "invalid_model"}}, 400)],
+            [_json(_CREATE), _json({"status": "ERROR", "error": "model_not_available"})],
+            [_json(_CREATE), _json({"status": "FINISHED", "result": "NO_IMAGE_TOOL"})],
+        ):
+            self.api.reset_mock()
+            self.api.side_effect = outcomes
+            with self.assertRaises(ci.CursorModelUnavailable):
+                ci.render_image("test", **_ARGS)
+            self.assertEqual(sum(call.args[0] == "POST" for call in self.api.call_args_list), 1)
+        for outcomes in (
+            [_json({"error": "invalid_model"}, 500)],
+            [_json({"error": "validation_error"}, 400)],
+            [_json(_CREATE), _json({"error": "invalid_model"}, 400)],
+            [_json(_CREATE), _json({"status": "EXPIRED", "result": "NO_IMAGE_TOOL"})],
+        ):
+            self.api.side_effect = outcomes
+            with self.assertRaises(ci.CursorImageError) as caught:
+                ci.render_image("test", **_ARGS)
+            self.assertNotIsInstance(caught.exception, ci.CursorModelUnavailable)
+        self.api.side_effect = [_json({"code": "invalid_model", "reason": "content_policy_violation"}, 400)]
+        with self.assertRaises(ci.CursorModerationBlocked):
+            ci.render_image("test", **_ARGS)
+        self.get.assert_not_called()
 
     def test_service_rejection_and_ambiguity_never_repeat_submission(self):
         for outcome in (_json({"message": _AUTH}, 429), ci.requests.Timeout(_AUTH), _json({"agent": []})):

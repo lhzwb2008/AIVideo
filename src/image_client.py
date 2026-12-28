@@ -1,4 +1,4 @@
-"""Cursor Grok 内置工具生成配图，百炼万相备用。"""
+"""Cursor 内置工具生成配图，百炼万相备用。"""
 
 from __future__ import annotations
 
@@ -20,8 +20,10 @@ class ModerationBlocked(RuntimeError):
 
 def model() -> str:
     if _env("IMAGE_PROVIDER", "cursor") == "wan":
-        return _env("WAN_IMAGE_MODEL", "wan2.7-image")
-    return _env("CURSOR_IMAGE_MODEL", "grok-4.7")
+        return _env("WAN_IMAGE_MODEL") or "wan2.7-image"
+    from cursor_image import DEFAULT_MODEL
+
+    return _env("CURSOR_IMAGE_MODEL") or DEFAULT_MODEL
 
 
 def image_size() -> str:
@@ -131,6 +133,22 @@ def build_cover_prompt(
     return " ".join(p for p in parts if p)
 
 
+def _generate_cursor(prompt: str, selected: str, **params: Any) -> tuple[bytes, str]:
+    """仅在明确拒绝当前模型或缺少工具时继续；同一模型最多调用一次。"""
+    import cursor_image
+
+    fallbacks = _env("CURSOR_IMAGE_MODEL_FALLBACKS", "grok-4.7").split(",")
+    remaining = iter(dict.fromkeys(m.strip() for m in fallbacks if m.strip() and m.strip() != selected))
+    while True:
+        try:
+            return cursor_image.render_image(prompt, model=selected, **params), selected
+        except cursor_image.CursorModelUnavailable as exc:
+            selected = next(remaining, "")
+            if not selected:
+                raise
+            print(f"  [image] {exc}，改用 Cursor {selected}", file=sys.stderr, flush=True)
+
+
 def generate_image(
     prompt: str,
     *,
@@ -152,7 +170,7 @@ def generate_image(
     selected = model()
     if provider == "cursor":
         try:
-            png = cursor_image.render_image(prompt, model=selected, **params)
+            png, selected = _generate_cursor(prompt, selected, **params)
         except cursor_image.CursorModerationBlocked as exc:
             raise ModerationBlocked(str(exc)) from exc
         except cursor_image.CursorImageError as exc:
@@ -161,7 +179,7 @@ def generate_image(
             print(f"  [image] {exc}，改用百炼万相", file=sys.stderr, flush=True)
             provider = "wan"
     if provider == "wan":
-        selected = _env("WAN_IMAGE_MODEL", "wan2.7-image")
+        selected = _env("WAN_IMAGE_MODEL") or wan_image.DEFAULT_MODEL
         try:
             png = wan_image.render_image(prompt, model=selected, **params)
         except wan_image.WanModerationBlocked as exc:

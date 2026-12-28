@@ -16,9 +16,14 @@ import requests
 import cursor_client
 import wan_image
 
-DEFAULT_MODEL = "grok-4.7"
+DEFAULT_MODEL = "claude-opus-5-6"
 _API = "https://api.cursor.com/v1/agents"
-_PATH = "artifacts/result.png"
+# GenerateImage may put its native JPEG in assets/ even when a PNG was requested.
+_PATHS = tuple(
+    f"artifacts/{directory}result.{extension}"
+    for directory in ("", "assets/")
+    for extension in ("png", "jpg", "jpeg", "webp")
+)
 _MAX_BYTES = 64 * 1024 * 1024
 _ACTIVE = {
     "CREATING", "RUNNING", "WAITING_FOR_BACKGROUND_WORK", "PENDING", "QUEUED",
@@ -34,6 +39,10 @@ class CursorModerationBlocked(CursorImageError):
     """图片内容审核未通过。"""
 
 
+class CursorModelUnavailable(CursorImageError):
+    """仅在明确无法使用指定模型或内置生图工具时允许改用另一模型。"""
+
+
 def _remaining(deadline: float) -> float:
     left = deadline - time.monotonic()
     if left <= 0:
@@ -43,11 +52,20 @@ def _remaining(deadline: float) -> float:
 
 def _check_moderation(value: object) -> None:
     if re.search(
-        r"MODERATION_BLOCKED|CONTENT_FILTERED|content policy|safety (?:filter|policy|system)|"
+        r"MODERATION_BLOCKED|CONTENT_FILTER|content[_ ]policy|safety[ _](?:filter|policy|system)|"
         r"blocked by moderation|内容审核未通过|审核拒绝|违反内容政策",
         str(value), re.I,
     ):
         raise CursorModerationBlocked("Cursor 图片内容审核未通过")
+
+
+def _check_model(value: object) -> None:
+    if re.search(
+        r"\b(?:invalid_model|unsupported_model|model_not_(?:found|available|supported)|"
+        r"model_unavailable|model (?:is )?(?:not available|not supported|unavailable))\b",
+        str(value), re.I,
+    ):
+        raise CursorModelUnavailable("Cursor 指定模型不可用")
 
 
 def _api(path: str, deadline: float, *, body: dict | None = None) -> dict:
@@ -64,6 +82,8 @@ def _api(path: str, deadline: float, *, body: dict | None = None) -> dict:
         ) as response:
             if response.status_code not in (200, 201):
                 _check_moderation(response.text)
+                if body is not None and response.status_code in (400, 403, 404, 422):
+                    _check_model(response.text)
                 raise CursorImageError(f"Cursor 生图 API 请求失败（HTTP {response.status_code}）")
             data = response.json()
     except (requests.RequestException, ValueError):
@@ -92,8 +112,10 @@ def _wait(path: str, deadline: float) -> None:
             continue
         result = str(run.get("result") or "")
         _check_moderation([result, run.get("error")])
-        if "NO_IMAGE_TOOL" in result:
-            raise CursorImageError("Cursor 当前模型没有可用的 GenerateImage 工具")
+        if status in ("FINISHED", "ERROR") and result.strip(" \r\n`*.").upper() == "NO_IMAGE_TOOL":
+            raise CursorModelUnavailable("Cursor 当前模型没有可用的 GenerateImage 工具")
+        if status == "ERROR":
+            _check_model([result, run.get("error")])
         if status == "FINISHED":
             return
         if status in ("ERROR", "CANCELLED", "EXPIRED"):
@@ -139,7 +161,7 @@ def render_image(prompt: str, *, size: str, quality: str, model: str, timeout: f
     detail = "high detail" if quality.lower() == "high" else "clean, legible detail"
     instruction = (
         f"Use the built-in GenerateImage tool exactly once to generate a single {w}x{h} "
-        f"image ({detail}). Save it as /opt/cursor/{_PATH}. "
+        f"image ({detail}). Save it as /opt/cursor/{_PATHS[0]}. "
         "Use only the built-in image generation tool. Do not draw with code, SVG or scripts. "
         "Do not access any project, repository, credentials, network, downloads, other APIs or tools. "
         "If the tool is unavailable reply NO_IMAGE_TOOL. If moderation blocks the image, "
@@ -158,11 +180,11 @@ def render_image(prompt: str, *, size: str, quality: str, model: str, timeout: f
     _wait(agent + "/runs/" + _identifier(data.get("run")), deadline)
     artifacts = agent + "/artifacts"
     items = _api(artifacts, deadline).get("items")
-    if not isinstance(items, list) or not any(
-        isinstance(item, dict) and item.get("path") == _PATH for item in items
-    ):
-        raise CursorImageError("Cursor 图片任务未提供 artifacts/result.png")
-    signed = _api(artifacts + "/download?path=" + _PATH, deadline)
+    paths = [item.get("path") for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+    path = next((candidate for candidate in _PATHS if candidate in paths), None)
+    if not path:
+        raise CursorImageError("Cursor 图片任务未提供 result.png 或其他支持的结果图片")
+    signed = _api(artifacts + "/download?path=" + path, deadline)
     raw = _download(signed.get("url"), deadline)
     try:
         return wan_image._png(raw, target)

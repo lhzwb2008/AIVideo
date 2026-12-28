@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -20,6 +21,27 @@ class KiroError(RuntimeError):
 
 class TransientError(KiroError):
     pass
+
+
+class ModelUnavailable(KiroError):
+    """Only explicit model/region failures allow a different model."""
+    rejected: str | None = None
+
+
+_local = threading.local()
+_unavailable: set[str] = set()
+
+
+def last_model() -> str:
+    """Actual model of this thread's last successful request."""
+    return getattr(_local, "model", "")
+
+
+def _candidates(model: str) -> tuple[str, ...]:
+    raw = os.getenv("KIRO_MODEL_FALLBACKS", "")
+    names = dict.fromkeys([model, *(s.strip() for s in raw.split(",") if s.strip())])
+    # Only cache explicit denials for this process. The next daily job retries the preference.
+    return tuple(m for m in names if m not in _unavailable) or (model,)
 
 
 def find_cli() -> Path | None:
@@ -74,27 +96,29 @@ def _rpc_error(method, error):
     detail = str(error).lower()
     # Only report known service diagnostics, never arbitrary server content.
     for pattern, reason in [
-        (r"geographic|location|country|region.{0,20}(?:support|allowed)|not available in", "location restriction"),
-        (r"invalid.api.key|invalid.bearer|invalid.token|unauthorizedexception", "invalid credentials"),
-        (r"model.{0,25}(?:unavailable|not found|not supported|not available|denied)|invalid.model", "model unavailable"),
+        (r"\b401\b|authenticat|unauthori[sz]ed|invalid.api.key|invalid.bearer|invalid.token", "authentication failed"),
+        (r"insufficient|quota|credit|usage.limit", "quota or credit limit"),
+    ]:
+        if re.search(pattern, detail):
+            raise KiroError(f"Kiro {method}: {reason}")
+    if re.search(r"geographic|location restriction|country|region.{0,30}(?:support|allowed)|not available in", detail):
+        raise ModelUnavailable(f"Kiro {method}: location restriction")
+    if re.search(r"model.{0,50}(?:unavailable|not found|not supported|not available|denied)|invalid.model|unsupported.model", detail):
+        raise ModelUnavailable(f"Kiro {method}: model unavailable")
+    if re.search(r"\b403\b|access.denied", detail):
+        raise KiroError(f"Kiro {method}: access denied")
+    for pattern, reason in [
         (r"ratelimit|throttl|too many requests|\b429\b", "rate limit"),
         (r"certificate|tls error|ssl error", "TLS certificate"),
         (r"timed? ?out|timeout|connect error|connection reset|dns error", "network timeout or connection error"),
     ]:
         if re.search(pattern, detail):
             raise TransientError(f"Kiro {method}: {reason}")
-    for pattern, reason in [
-        (r"\b40[13]\b|authenticat|unauthori[sz]ed|invalid.api.key|access.denied", "authentication or access denied"),
-        (r"insufficient|quota|credit|usage.limit", "quota or credit limit"),
-        (r"unsupported.model|invalid.model", "unsupported model"),
-    ]:
-        if re.search(pattern, detail):
-            raise KiroError(f"Kiro {method}: {reason}")
     code = error.get("code") if isinstance(error, dict) else None
     raise TransientError(f"Kiro {method} failed (RPC {code if isinstance(code, int) else 'error'})")
 
 
-def _exchange(proc, work, model, prompt):
+def _exchange(proc, work, candidates, prompt):
     seq, total, session = 0, 0, None
     chunks = []
 
@@ -142,16 +166,28 @@ def _exchange(proc, work, model, prompt):
     if (state.get("modes") or {}).get("currentModeId") != "aivideo":
         request("session/set_mode", sessionId=session, modeId="aivideo")
     models = state.get("models") or {}
-    if models.get("currentModelId") != model:
-        request("session/set_model", sessionId=session, modelId=model)
-    result = request("session/prompt", sessionId=session, prompt=prompt)
+    offered = {m.get("modelId") for m in models.get("availableModels") or [] if isinstance(m, dict)}
+    model = next((name for name in candidates if not offered or name in offered), None)
+    if not model:
+        raise ModelUnavailable("Kiro: none of the configured models are listed")
+    try:
+        if models.get("currentModelId") != model:
+            request("session/set_model", sessionId=session, modelId=model)
+        result = request("session/prompt", sessionId=session, prompt=prompt)
+    except ModelUnavailable as exc:
+        # Start a fresh isolated session for the next candidate. Never reuse partial output.
+        _unavailable.add(model)
+        exc.rejected = model
+        raise
     text = "".join(chunks).strip()
     if result.get("stopReason") != "end_turn" or not text:
         raise TransientError("Kiro incomplete or empty response")
-    return text, result.get("usage")
+    return text, result.get("usage"), model
 
 
-def _run(cli, key, system, model, prompt, timeout):
+def _run(cli, key, system, candidates, prompt, timeout):
+    # Bootstrap with the known working fallback, then select from the live ACP catalog.
+    model = candidates[-1]
     with tempfile.TemporaryDirectory(prefix="aivideo-kiro-") as tmp:
         work, env = _prepare(Path(tmp), key, system, model)
         with subprocess.Popen(
@@ -161,7 +197,7 @@ def _run(cli, key, system, model, prompt, timeout):
             timer = threading.Timer(timeout, proc.kill)
             timer.start()
             try:
-                return _exchange(proc, work, model, prompt)
+                return _exchange(proc, work, candidates, prompt)
             except (ValueError, OSError, KeyError, TypeError, AttributeError, TransientError) as exc:
                 if not timer.is_alive():
                     raise TransientError(f"Kiro timeout after {timeout:g}s") from None
@@ -176,6 +212,7 @@ def _run(cli, key, system, model, prompt, timeout):
 
 def complete(*, system: str, user: str, model: str, timeout: float, max_tokens: int,
              screenshot: Path | None = None, response_format_json: bool = False) -> str:
+    _local.model = ""
     key = os.getenv("KIRO_API_KEY", "").strip()
     if not key:
         raise KiroError("Missing KIRO_API_KEY")
@@ -192,9 +229,11 @@ def complete(*, system: str, user: str, model: str, timeout: float, max_tokens: 
         prompt.append({"type": "image", "data": base64.b64encode(screenshot.read_bytes()).decode(),
                        "mimeType": mime})
     attempts = max(1, int(os.getenv("KIRO_MAX_ATTEMPTS", "2")))
-    for attempt in range(1, attempts + 1):
+    candidates = _candidates(model)
+    attempt = 1
+    while True:
         try:
-            text, usage = _run(cli, key, system, model, prompt, timeout)
+            text, usage, actual = _run(cli, key, system, candidates, prompt, timeout)
             if response_format_json:
                 text = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text, flags=re.I)
                 try:
@@ -202,9 +241,19 @@ def complete(*, system: str, user: str, model: str, timeout: float, max_tokens: 
                 except ValueError:
                     raise TransientError("Kiro returned invalid JSON") from None
             import cost_tracker
-            cost_tracker.record_text(usage, model=model)
+            cost_tracker.record_text(usage, model=actual)
+            _local.model = actual
+            if actual != model:
+                print(f"[kiro] {model} unavailable, selected {actual}", file=sys.stderr, flush=True)
             return text
+        except ModelUnavailable as exc:
+            rejected = exc.rejected
+            if rejected not in candidates or rejected == candidates[-1]:
+                raise
+            candidates = candidates[candidates.index(rejected) + 1:]
+            print(f"[kiro] {rejected}: {exc}", file=sys.stderr, flush=True)
         except TransientError:
             if attempt == attempts:
                 raise
             time.sleep(2 * attempt)
+            attempt += 1

@@ -54,6 +54,7 @@ class KiroClientTest(unittest.TestCase):
         self.timer.return_value.is_alive.return_value = True
         self.spawn = Mock(side_effect=self._launch)
         for replacement in (
+            patch.object(kiro, "_unavailable", set()),
             patch.object(kiro.os, "environ", self.env),
             patch.object(kiro, "find_cli", return_value=Path(home.name) / "mock-cli"),
             patch.object(kiro.subprocess, "Popen", self.spawn),
@@ -161,6 +162,53 @@ class KiroClientTest(unittest.TestCase):
         with self.assertRaisesRegex(kiro.KiroError, "KIRO_API_KEY"):
             kiro.complete(**_REQUEST)
         self.spawn.assert_not_called()
+
+    def test_catalog_preference_and_real_model_accounting(self):
+        self.env["KIRO_MODEL_FALLBACKS"] = "claude-opus-5.5,grok-4.7"
+        for available, expected in [
+            (["grok-4.7", "claude-opus-5.5"], "claude-opus-5.5"),
+            (["grok-4.7", "claude-opus-5.5", "claude-opus-5.6"], "claude-opus-5.6"),
+        ]:
+            state = session(model="grok-4.7")
+            state["result"]["models"]["availableModels"] = [{"modelId": m} for m in available]
+            self.proc.stdin = io.BytesIO()
+            self.proc.stdout = stream(result(1), state, result(3), chunk("ok"), result(4, stopReason="end_turn"))
+            self.assertEqual(kiro.complete(**{**_REQUEST, "model": "claude-opus-5.6"}), "ok")
+            self.assertEqual(self._sent()[2]["params"]["modelId"], expected)
+            self.assertEqual(kiro.last_model(), expected)
+            self.tracker.record_text.assert_called_with(None, model=expected)
+
+    def test_rejected_model_retried_in_clean_session_and_skipped_for_next_call(self):
+        self.env["KIRO_MODEL_FALLBACKS"] = "grok-4.7,grok-4.7"
+        self.proc.stdout = stream(
+            result(1), session(), chunk("partial"), {"id": 3, "error": {"message": "model unavailable"}},
+            result(1), session(model="grok-4.7"), chunk("ok"), result(3, stopReason="end_turn"),
+            result(1), session(model="grok-4.7"), chunk("ok"), result(3, stopReason="end_turn"),
+        )
+        for _ in range(2):
+            self.assertEqual(kiro.complete(**_REQUEST), "ok")
+            self.assertEqual(kiro.last_model(), "grok-4.7")
+        self.assertEqual(self.spawn.call_count, 3)
+        self.assertEqual(self.tracker.record_text.call_count, 2)
+
+    def test_no_matching_model_never_sends_prompt(self):
+        state = session(model="auto")
+        state["result"]["models"]["availableModels"] = [{"modelId": "auto"}]
+        self.proc.stdout = stream(result(1), state)
+        with self.assertRaises(kiro.ModelUnavailable):
+            kiro.complete(**_REQUEST)
+        self.assertEqual(len(self._sent()), 2)
+        self.assertEqual(kiro.last_model(), "")
+
+    def test_auth_and_quota_errors_do_not_switch_models(self):
+        self.env["KIRO_MODEL_FALLBACKS"] = "grok-4.7"
+        for error in ["401 invalid token", "insufficient quota", "403 access denied"]:
+            self.spawn.reset_mock()
+            self.proc.stdout = stream(result(1), session(), {"id": 3, "error": {"message": error}})
+            with self.assertRaises(kiro.KiroError):
+                kiro.complete(**_REQUEST)
+            self.spawn.assert_called_once()
+            self.assertEqual(kiro.last_model(), "")
 
 
 if __name__ == "__main__":

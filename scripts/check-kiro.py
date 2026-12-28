@@ -7,14 +7,34 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+from unittest.mock import patch
 
 
 class CheckFailed(Exception):
     """Only fixed, non-sensitive ASCII messages may be displayed."""
+
+
+def verified_model(value: object, provider: str = "kiro") -> str:
+    pattern = (
+        r"wan[0-9]{1,2}\.[0-9]{1,2}-image(?:-pro)?"
+        if provider == "wan"
+        else r"(?:grok-|claude-(?:opus|sonnet|haiku)-)[0-9]{1,2}(?:[.-][0-9]{1,2})?"
+    )
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise CheckFailed("missing or invalid model ID")
+    return value
+
+
+def kiro_result(detail: str) -> str:
+    from kiro_client import last_model
+
+    return f"provider=kiro model={verified_model(last_model())} {detail}"
 
 
 def prepare() -> None:
@@ -22,6 +42,9 @@ def prepare() -> None:
     from locale_env import load_locale_env
 
     load_locale_env("zh")
+
+
+def require_kiro() -> None:
     if not os.environ.get("KIRO_API_KEY", "").startswith("ksk_"):
         raise CheckFailed("missing or invalid KIRO_API_KEY")
     from kiro_client import complete
@@ -45,13 +68,16 @@ def check_text() -> str:
     )
     if json.loads(reply) != {"word": "\u82f9\u679c\u6811"}:
         raise CheckFailed("unexpected Chinese JSON result")
-    return "Chinese JSON verified"
+    return kiro_result("Chinese JSON verified")
 
 
 def check_vision() -> str:
     from PIL import Image
-    from llm_vision_client import vision_chat
+    from llm_vision_client import browser_provider_label, vision_chat
 
+    # A non-Kiro vision call could leave the preceding text model in last_model().
+    if browser_provider_label() != "Kiro":
+        raise CheckFailed("vision provider is not Kiro")
     with tempfile.TemporaryDirectory(prefix="kiro-test-") as folder:
         sample = Path(folder) / "sample.png"
         Image.new("RGB", (128, 128), (0, 255, 0)).save(sample)
@@ -66,11 +92,10 @@ def check_vision() -> str:
         )
     if json.loads(reply) != {"color": "green"}:
         raise CheckFailed("incorrect color or JSON fields")
-    return "green sample verified"
+    return kiro_result("green sample verified")
 
 
 def check_draft() -> str:
-    from unittest.mock import patch
     import cursor_daily_topics as topics
 
     material = (
@@ -83,7 +108,66 @@ def check_draft() -> str:
         draft = topics.research_draft_with_opus("domestic", note="这是虚构商业案例，请明确说明。")
     if len(draft.strip()) < 200 or "苹果" not in draft:
         raise CheckFailed("invalid finance draft")
-    return "finance draft verified"
+    return kiro_result("finance draft verified")
+
+
+def check_kiro_sonnet() -> str:
+    from kiro_client import last_model
+
+    model = "claude-sonnet-5.6"
+    with patch.dict(os.environ, KIRO_TEXT_MODEL=model, LLM_BROWSER_MODEL=model,
+                    KIRO_MODEL_FALLBACKS="", KIRO_MAX_ATTEMPTS="1"):
+        for check in (check_text, check_vision):
+            check()
+            if last_model() != model:
+                raise CheckFailed("unexpected Kiro Sonnet model")
+    return f"provider=kiro model={model} Chinese text and vision verified"
+
+
+def check_cursor(model: str) -> str:
+    import cursor_image as cursor
+    from PIL import Image
+
+    sample = io.BytesIO()
+    Image.new("RGB", (144, 144), (0, 0, 255)).save(sample, "PNG")
+    prompt = {
+        "text": (
+            "Use only the supplied image. No tools, repositories or files. "
+            "Return only JSON with exactly two string fields. For color, identify "
+            "the solid color in lowercase English. For copy, 把“苹果”和“真好吃。”"
+            "拼成一句中文，不要添加其他字或标点。"
+        ),
+        "images": [{"data": base64.b64encode(sample.getvalue()).decode("ascii"),
+                    "mimeType": "image/png"}],
+    }
+    deadline = time.monotonic() + 150
+    data = cursor._api("", deadline, body={
+        "model": {"id": model}, "prompt": prompt, "autoCreatePR": False,
+    })
+    agent = cursor._identifier(data.get("agent"))
+    run_id = cursor._identifier(data.get("run"))
+    while time.monotonic() < deadline:
+        time.sleep(3)
+        data = cursor._api(f"/{agent}/runs/{run_id}", deadline)
+        run = data.get("run", data)
+        if run.get("status") in cursor._ACTIVE:
+            continue
+        if run.get("status") == "ERROR":
+            cursor._check_model([run.get("result"), run.get("error")])
+        if run.get("status") != "FINISHED":
+            raise CheckFailed("Cursor run did not finish")
+        raw = str(run.get("result") or "").strip()
+        reply = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw, flags=re.I))
+        if reply != {"color": "blue", "copy": "苹果真好吃。"}:
+            raise CheckFailed("unexpected Cursor response")
+        return f"provider=cursor model={model} blue sample and Chinese text verified"
+    raise CheckFailed("Cursor timeout")
+
+
+def check_opus_image() -> str:
+    with patch.dict(os.environ, IMAGE_PROVIDER="cursor", CURSOR_IMAGE_MODEL="claude-opus-5-6",
+                    CURSOR_IMAGE_MODEL_FALLBACKS="", DASHSCOPE_API_KEY=""):
+        return check_image()
 
 
 def check_image() -> str:
@@ -107,7 +191,11 @@ def check_image() -> str:
         reds = sum(r > 110 and r > max(g, b) + 45 for r, g, b in sample.getdata())
         if not 10 <= reds < 1024:
             raise CheckFailed("image lacks a distinct red region")
-    return f"{result['provider']} 1024x1536 PNG with red detail verified"
+    provider = result.get("provider")
+    if provider not in ("cursor", "wan"):
+        raise CheckFailed("missing or invalid image provider")
+    model = verified_model(result.get("model"), provider)
+    return f"provider={provider} model={model} 1024x1536 PNG with red detail verified"
 
 
 def error_hint(exc: Exception) -> str:
@@ -121,9 +209,16 @@ def error_hint(exc: Exception) -> str:
         return "invalid JSON"
     if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)):
         return "timeout"
+    if type(exc).__name__ == "CursorModelUnavailable":
+        return "Cursor model rejected or unsupported"
+    if type(exc).__name__ == "ModelUnavailable":
+        return "model rejected or unsupported"
     if type(exc).__name__ in ("TransientError", "KiroError"):
         return str(exc)
     message = str(exc).lower()
+    if type(exc).__name__ == "CursorImageError":
+        status = re.search(r"http (\d{3})", message)
+        return f"Cursor HTTP {status.group(1)}" if status else "Cursor request or artifact failed"
     for token, hint in (
         ("401", "authentication failed"),
         ("403", "access denied"),
@@ -138,33 +233,33 @@ def error_hint(exc: Exception) -> str:
     return "client or response validation failed"
 
 
-def diagnose() -> int:
+def diagnose() -> str:
     """Probe the configured model without sending local material or logging credentials."""
     import kiro_client as client
     from text_client import text_model
-    os.environ["KIRO_MAX_ATTEMPTS"] = "1"
-    try:
-        prepare()
-        value = client.complete(system="Reply with OK only.", user="Say OK.",
-                                model=text_model(), timeout=90, max_tokens=40)
-        if not value.strip().upper().startswith("OK"):
-            raise CheckFailed("unexpected response")
-    except Exception as exc:
-        print("[FAIL] Kiro", error_hint(exc))
-        return 1
-    print("[PASS] Kiro")
-    return 0
+
+    with patch.dict(os.environ, KIRO_MAX_ATTEMPTS="1"):
+        value = client.complete(
+            system="Reply with OK only.", user="Say OK.",
+            model=text_model(), timeout=90, max_tokens=40,
+        )
+    if not value.strip().upper().startswith("OK"):
+        raise CheckFailed("unexpected response")
+    return kiro_result("response verified")
 
 
 def main() -> int:
-    if sys.argv[1:] == ["--diagnose"]:
-        return diagnose()
-    tests = {"--text": check_text, "--vision": check_vision, "--image": check_image}
-    if "--draft" in sys.argv:
-        tests["--draft"] = check_draft
-    selected = set(sys.argv[1:]) or set(tests)
+    tests = {
+        "--text": check_text, "--vision": check_vision, "--image": check_image,
+        "--draft": check_draft, "--diagnose": diagnose,
+        "--cursor-opus": lambda: check_cursor("claude-opus-5-6"),
+        "--opus-image": check_opus_image,
+        "--cursor-sonnet": lambda: check_cursor("claude-sonnet-5-6"),
+        "--kiro-sonnet": check_kiro_sonnet,
+    }
+    selected = set(sys.argv[1:]) or {"--text", "--vision", "--image"}
     if not selected.issubset(tests):
-        print("Usage: python scripts/check-kiro.py [--text] [--vision] [--image] [--draft] or --diagnose")
+        print("Usage: python scripts/check-kiro.py", " ".join(f"[{flag}]" for flag in tests))
         return 2
     failed = False
     for flag, run in [("--setup", prepare), *tests.items()]:
@@ -177,6 +272,8 @@ def main() -> int:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
                 io.StringIO()
             ):
+                if flag not in ("--setup", "--cursor-opus", "--opus-image", "--cursor-sonnet", "--image"):
+                    require_kiro()
                 detail = run()
         except Exception as exc:
             print(f"[FAIL] {name} - {error_hint(exc)}", flush=True)
