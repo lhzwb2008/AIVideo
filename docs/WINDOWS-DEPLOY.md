@@ -263,4 +263,8 @@ A: Windows 用 `make-and-publish.ps1` / `setup-windows.ps1`；`publish_pipeline`
 
 自检会消耗接口额度，验证中文 JSON、合成图片识别和一张真实配图。可选 `--text`、`--vision`、`--image`，不会发布。用 `--draft` 可单独测试虚构素材写稿和解析。文本和截图识别使用 Kiro CLI 的 ACP，禁用工具，每次在独立临时目录运行。ACP 的长度由提示词约束，不能直接设置采样温度。
 
+日更文案、分镜和截图识别优先选择 Kiro 会话中可用的 `claude-opus-5.6`。若目录未列出它，或服务明确拒绝使用该模型，按 `KIRO_MODEL_FALLBACKS` 使用 `grok-4.7`。自检和用量日志输出实际完成请求的模型。每天新进程重新检查可用性。网络故障、鉴权或额度错误不会触发模型切换。
+
+在实际部署环境中用 `--cursor-opus` 测试 Cursor Opus 5.6 的中文与识图，用 `--opus-image` 单独验证它调用生图工具的能力。用 `--kiro-opus`、`--cursor-sonnet`、`--kiro-sonnet` 检查对应模型。以上指定型号的测试均关闭回退，只使用合成样例。
+
 配图优先用 `CURSOR_API_KEY` 创建无仓库的 Grok 云端任务并下载内置生图工具的产物。服务故障时用 `DASHSCOPE_API_KEY` 调用北京地域的万相 2.7，审核拒绝时不切换服务。可设置 `IMAGE_PROVIDER=wan` 直接用万相。

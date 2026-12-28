@@ -15,6 +15,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from cursor_daily_topics import china_today
+from kiro_client import last_model
 from paths import ROOT
 from research import deep_read_article, extract_json, load_env
 from text_client import chat_complete, text_model
@@ -441,7 +442,7 @@ def build_weekend_edu_research(
         "topic_id": topic.get("topic_id"),
         "status": status,
         "agent_id": agent_id,
-        "model": text_model(),
+        "model": last_model() or text_model(),
         "title_hint": title_hint,
     }
     draft_path = _save_draft(slot, markdown, meta)
@@ -470,7 +471,7 @@ def build_weekend_edu_research(
         "question_title": title_hint,
         "url": f"cursor-edu-draft://{draft_path.name}",
         "site": "cursor-cloud-agent",
-        "author": text_model(),
+        "author": meta["model"],
         "published_at": china_today().isoformat(),
         "language": "zh",
         "summary_zh": markdown[:500],

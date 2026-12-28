@@ -111,16 +111,15 @@ def check_draft() -> str:
     return kiro_result("finance draft verified")
 
 
-def check_kiro_sonnet() -> str:
+def check_kiro_model(model: str) -> str:
     from kiro_client import last_model
 
-    model = "claude-sonnet-5.6"
     with patch.dict(os.environ, KIRO_TEXT_MODEL=model, LLM_BROWSER_MODEL=model,
                     KIRO_MODEL_FALLBACKS="", KIRO_MAX_ATTEMPTS="1"):
         for check in (check_text, check_vision):
             check()
             if last_model() != model:
-                raise CheckFailed("unexpected Kiro Sonnet model")
+                raise CheckFailed("unexpected Kiro model")
     return f"provider=kiro model={model} Chinese text and vision verified"
 
 
@@ -210,9 +209,11 @@ def error_hint(exc: Exception) -> str:
     if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)):
         return "timeout"
     if type(exc).__name__ == "CursorModelUnavailable":
+        if re.fullmatch(r"Cursor (?:HTTP [0-9]{3} )?(?:invalid_model|model error) \((?:region restriction|model unavailable)\)", str(exc)):
+            return str(exc)
         return "Cursor model rejected or unsupported"
     if type(exc).__name__ == "ModelUnavailable":
-        return "model rejected or unsupported"
+        return str(exc)
     if type(exc).__name__ in ("TransientError", "KiroError"):
         return str(exc)
     message = str(exc).lower()
@@ -255,7 +256,8 @@ def main() -> int:
         "--cursor-opus": lambda: check_cursor("claude-opus-5-6"),
         "--opus-image": check_opus_image,
         "--cursor-sonnet": lambda: check_cursor("claude-sonnet-5-6"),
-        "--kiro-sonnet": check_kiro_sonnet,
+        "--kiro-sonnet": lambda: check_kiro_model("claude-sonnet-5.6"),
+        "--kiro-opus": lambda: check_kiro_model("claude-opus-5.6"),
     }
     selected = set(sys.argv[1:]) or {"--text", "--vision", "--image"}
     if not selected.issubset(tests):

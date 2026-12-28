@@ -16,7 +16,7 @@ import requests
 import cursor_client
 import wan_image
 
-DEFAULT_MODEL = "claude-opus-5-6"
+DEFAULT_MODEL = "grok-4.7"
 _API = "https://api.cursor.com/v1/agents"
 # GenerateImage may put its native JPEG in assets/ even when a PNG was requested.
 _PATHS = tuple(
@@ -59,13 +59,17 @@ def _check_moderation(value: object) -> None:
         raise CursorModerationBlocked("Cursor 图片内容审核未通过")
 
 
-def _check_model(value: object) -> None:
+def _check_model(value: object, status: int | None = None) -> None:
     if re.search(
         r"\b(?:invalid_model|unsupported_model|model_not_(?:found|available|supported)|"
         r"model_unavailable|model (?:is )?(?:not available|not supported|unavailable))\b",
         str(value), re.I,
     ):
-        raise CursorModelUnavailable("Cursor 指定模型不可用")
+        region = re.search(r"region|geograph|location|countr(?:y|ies)|territor|地区", str(value), re.I)
+        reason = "region restriction" if region else "model unavailable"
+        code = "invalid_model" if "invalid_model" in str(value).lower() else "model error"
+        prefix = f"HTTP {status} " if status else ""
+        raise CursorModelUnavailable(f"Cursor {prefix}{code} ({reason})")
 
 
 def _api(path: str, deadline: float, *, body: dict | None = None) -> dict:
@@ -83,7 +87,7 @@ def _api(path: str, deadline: float, *, body: dict | None = None) -> dict:
             if response.status_code not in (200, 201):
                 _check_moderation(response.text)
                 if body is not None and response.status_code in (400, 403, 404, 422):
-                    _check_model(response.text)
+                    _check_model(response.text, response.status_code)
                 raise CursorImageError(f"Cursor 生图 API 请求失败（HTTP {response.status_code}）")
             data = response.json()
     except (requests.RequestException, ValueError):

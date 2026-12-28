@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from cursor_client import create_agent, create_run, model_id, run_with_stream
+from kiro_client import last_model
 from paths import ROOT
 from research import deep_read_article, load_env
 
@@ -949,7 +950,7 @@ def build_cursor_topic_research(
         "slot": slot,
         "status": status,
         "agent_id": "",
-        "model": text_model(),
+        "model": last_model() or text_model(),
         "title_hint": topic.get("title_hint"),
     }
     draft_path = _save_draft(slot, markdown, meta)

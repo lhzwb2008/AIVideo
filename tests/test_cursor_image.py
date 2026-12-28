@@ -20,7 +20,7 @@ _URL = "https://cloud-agent-artifacts.s3.us-east-1.amazonaws.com/file?signature=
 _CREATE = {"agent": {"id": "bc-1"}, "run": {"id": "run-2"}}
 _FINAL = {"status": "FINISHED", "result": "DONE"}
 _ITEMS = {"items": [{"path": "artifacts/other.png"}, {"path": "artifacts/result.png"}]}
-_ARGS = dict(size="80x120", model="", timeout=60, quality="high")
+_ARGS = dict(size="80x120", model="claude-opus-5-6", timeout=60, quality="high")
 
 
 def _json(data, status=200):
@@ -158,6 +158,12 @@ class CursorImageTests(unittest.TestCase):
                 self.fail("unexpected success")
             self.api.assert_called_once()
             self.get.assert_not_called()
+
+    def test_region_diagnostic_redacts_the_response(self):
+        self.api.side_effect = [_json({"code": "invalid_model", "message": "Not available in your region " + _AUTH}, 400)]
+        with self.assertRaises(ci.CursorModelUnavailable) as caught:
+            ci.render_image("test", **_ARGS)
+        self.assertEqual(str(caught.exception), "Cursor HTTP 400 invalid_model (region restriction)")
 
     def test_timeout_stops_polling(self):
         self.clock.side_effect = [0, 1, 58, 60]

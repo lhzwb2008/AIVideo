@@ -333,7 +333,9 @@ def _clean_art(raw) -> dict | None:
 
 
 def planner_model() -> str:
-    return os.environ.get("AIVIDEO_EXPLAINER_MODEL", "").strip() or os.getenv("KIRO_TEXT_MODEL", "grok-4.7")
+    from text_client import text_model
+
+    return os.environ.get("AIVIDEO_EXPLAINER_MODEL", "").strip() or text_model()
 
 
 def _pull_first_cue(out: dict) -> None:
@@ -433,7 +435,9 @@ def plan_visuals(data: dict, script: dict) -> dict:
     hook = _clean_hook(script, planned, recap, chk)
     for note in chk.dropped:
         print(f"[explainer] 丢弃：{note}", file=sys.stderr)
-    print(f"[explainer] 导演（{planner_model()}）：配乐 {mood}；"
+    from kiro_client import last_model
+
+    print(f"[explainer] 导演（{last_model() or planner_model()}）：配乐 {mood}；"
           + " / ".join(f"{p['layout']}·能量{p['energy']}·{p['enter']}" + (f"·金句「{p['peak']['text']}」" if p.get("peak") else "")
                        for p in planned), file=sys.stderr)
     if hook:

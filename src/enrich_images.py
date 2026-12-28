@@ -155,7 +155,9 @@ def enrich_script_file(
 
     image_meta = meta["images"] = {}
     image_meta["provider"] = os.getenv("IMAGE_PROVIDER", "cursor")
-    image_meta["model"] = os.getenv("WAN_IMAGE_MODEL", "wan2.7-image") if image_meta["provider"] == "wan" else os.getenv("CURSOR_IMAGE_MODEL", "grok-4.7")
+    from image_client import model as image_model
+
+    image_meta["model"] = image_model()
     image_meta["generated_at"] = datetime.now(timezone.utc).isoformat()
     image_meta["slides"] = []
 

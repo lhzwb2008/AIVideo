@@ -27,7 +27,7 @@ class ImageSelectionTest(unittest.TestCase):
     def test_default(self, primary, backup):
         result = image_client.generate_image("apple")
         self.assertEqual(result["provider"], "cursor")
-        self.assertEqual(result["model"], "claude-opus-5-6")
+        self.assertEqual(result["model"], "grok-4.7")
         self.assertEqual(primary.call_args.kwargs["model"], result["model"])
         cost_tracker.record_image.assert_called_once_with(None, model=result["model"])
         self.assertEqual(base64.b64decode(result["b64_json"]), b"png")
@@ -48,6 +48,7 @@ class ImageSelectionTest(unittest.TestCase):
     @patch("wan_image.render_image")
     @patch("cursor_image.render_image")
     def test_model_unavailable_uses_grok_records_actual_model(self, primary, backup):
+        os.environ["CURSOR_IMAGE_MODEL"] = "claude-opus-5-6"
         primary.side_effect = [cursor_image.CursorModelUnavailable("no image tool"), b"grok"]
         result = image_client.generate_image("apple")
         self.assertEqual([call.kwargs["model"] for call in primary.call_args_list],
