@@ -200,9 +200,62 @@ class KiroClientTest(unittest.TestCase):
         self.assertEqual(len(self._sent()), 2)
         self.assertEqual(kiro.last_model(), "")
 
+    def test_retries_then_switches_for_this_call_only(self):
+        self.env.update(KIRO_MODEL_FALLBACKS="grok-4.7", KIRO_MAX_ATTEMPTS="2")
+        self.proc.stdout = stream(
+            result(1), session(), {"id": 3, "error": {"message": "429 model unavailable"}},
+            result(1), session(), chunk("bad json"), result(3, stopReason="end_turn"),
+            result(1), session(model="grok-4.7"), chunk('{"ok":1}'), result(3, stopReason="end_turn"),
+            result(1), session(), chunk('{"ok":2}'), result(3, stopReason="end_turn"),
+        )
+        self.assertEqual(kiro.complete(**_REQUEST, response_format_json=True), '{"ok":1}')
+        self.assertEqual(kiro.last_model(), "grok-4.7")
+        self.tracker.record_text.assert_called_once_with(None, model="grok-4.7")
+        kiro.time.sleep.assert_called_once_with(2)
+        self.assertFalse(kiro._unavailable)
+        self.assertEqual(kiro.complete(**_REQUEST, response_format_json=True), '{"ok":2}')
+        self.assertEqual(kiro.last_model(), _MODEL)
+        self.assertEqual(self.spawn.call_count, 4)
+
+    def test_timeout_switches_to_fallback_with_its_own_retry_budget(self):
+        self.env.update(KIRO_MODEL_FALLBACKS="grok-4.7", KIRO_MAX_ATTEMPTS="2")
+        self.timer.return_value.is_alive.side_effect = [True, False, True]
+        self.proc.stdout = stream(
+            result(1), session(), {"id": 3, "error": {"message": "connection reset"}},
+            result(1), session(), {"id": 3, "error": {"message": "timeout"}},
+            result(1), session(model="grok-4.7"), {"id": 3, "error": {"message": "503"}},
+            result(1), session(model="grok-4.7"), chunk("ok"), result(3, stopReason="end_turn"),
+        )
+        self.assertEqual(kiro.complete(**_REQUEST), "ok")
+        self.assertEqual(kiro.last_model(), "grok-4.7")
+        self.assertEqual(self.spawn.call_count, 4)
+        self.assertEqual(kiro.time.sleep.call_count, 2)
+        self.assertFalse(kiro._unavailable)
+
+    def test_catalog_selected_fallback_has_no_second_round_of_retries(self):
+        self.env.update(KIRO_MODEL_FALLBACKS="grok-4.7,grok-4.7", KIRO_MAX_ATTEMPTS="2")
+        state = session(model="grok-4.7")
+        state["result"]["models"]["availableModels"] = [{"modelId": "grok-4.7"}]
+        for response in (
+            [chunk("bad json"), result(3, stopReason="end_turn")],
+            [{"id": 3, "error": {"message": "429"}}],
+            [b"{malformed ACP"],
+            [],
+        ):
+            with self.subTest(response=response):
+                self.spawn.reset_mock()
+                self.timer.return_value.is_alive.return_value = bool(response)
+                self.proc.stdout = stream(*([result(1), state, *response] * (2 if response else 1)))
+                with self.assertRaises(kiro.TransientError):
+                    kiro.complete(**_REQUEST, response_format_json=True)
+                self.assertEqual(self.spawn.call_count, 2)
+                self.assertFalse(kiro._unavailable)
+                self.assertEqual(kiro.last_model(), "")
+
     def test_auth_and_quota_errors_do_not_switch_models(self):
-        self.env["KIRO_MODEL_FALLBACKS"] = "grok-4.7"
-        for error in ["401 invalid token", "insufficient quota", "403 access denied"]:
+        self.env.update(KIRO_MODEL_FALLBACKS="grok-4.7", KIRO_MAX_ATTEMPTS="2")
+        for error in ["401 invalid token", "insufficient quota", "403 access denied",
+                      "402 payment required", "429 quota exceeded", "expired token"]:
             self.spawn.reset_mock()
             self.proc.stdout = stream(result(1), session(), {"id": 3, "error": {"message": error}})
             with self.assertRaises(kiro.KiroError):

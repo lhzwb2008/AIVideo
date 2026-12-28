@@ -29,7 +29,7 @@ $env:ROOT = $Root
 . (Join-Path $Root 'scripts\load-dotenv.ps1') -Locale zh
 
 $env:PYTHONPATH = if ($env:PYTHONPATH) { "$Root\src;$env:PYTHONPATH" } else { "$Root\src" }
-$env:AIVIDEO_SOURCE = 'cursor'
+$env:AIVIDEO_SOURCE = 'exa'
 $env:AIVIDEO_COMPLIANCE_RELAXED = '1'
 # Force Python to emit UTF-8 so emoji/Chinese in logs do not crash on Windows GBK console.
 $env:PYTHONUTF8 = '1'

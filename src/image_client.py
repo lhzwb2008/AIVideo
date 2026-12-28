@@ -1,4 +1,4 @@
-"""Cursor 内置工具生成配图，百炼万相备用。"""
+"""可选的外部配图接口。日更默认禁用，封面和正文在本地渲染。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,10 @@ class ModerationBlocked(RuntimeError):
 
 
 def model() -> str:
-    if _env("IMAGE_PROVIDER", "cursor") == "wan":
+    provider = _env("IMAGE_PROVIDER", "none")
+    if provider == "none":
+        return "none"
+    if provider == "wan":
         return _env("WAN_IMAGE_MODEL") or "wan2.7-image"
     from cursor_image import DEFAULT_MODEL
 
@@ -162,9 +165,11 @@ def generate_image(
     import wan_image
 
     started = time.monotonic()
-    provider = _env("IMAGE_PROVIDER", "cursor")
+    provider = _env("IMAGE_PROVIDER", "none")
+    if provider == "none":
+        raise RuntimeError("外部生图已关闭，请使用本地 explainer 动画")
     if provider not in {"cursor", "wan"}:
-        raise ValueError("IMAGE_PROVIDER 仅支持 cursor 或 wan")
+        raise ValueError("IMAGE_PROVIDER 仅支持 none、cursor 或 wan")
     params = dict(size=size or image_size(), quality=quality or image_quality(),
                   timeout=timeout or image_timeout())
     selected = model()

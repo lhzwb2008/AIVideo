@@ -735,7 +735,7 @@ def make_video(script_path: Path) -> None:
             run(script_argv("run-explainer", str(script_path)), label="动画合成")
             return
         except Exception as exc:  # noqa: BLE001
-            if os.environ.get("AIVIDEO_EXPLAINER_FALLBACK", "1").strip().lower() in {"0", "false", "no", "off"}:
+            if os.environ.get("AIVIDEO_EXPLAINER_FALLBACK", "0").strip().lower() in {"0", "false", "no", "off"}:
                 raise
             log(f"  ⚠️ 动画合成失败，退回生图 + 漫画合成：{exc}")
     run(script_argv("run-enrich-images", str(script_path)), label="生图")

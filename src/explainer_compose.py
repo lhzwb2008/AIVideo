@@ -2,7 +2,7 @@
 """动态 PPT 合成：替代「生图 + 漫画合成」。口播沿用脚本原文，画面由 HTML 模板逐帧渲染。
 
 画风沿用漫画版：米黄方格纸、圆珠笔线条、黄/紫/珊瑚/青绿四支荧光笔、手写字。版式、数字和图表按口播逐个画出来，
-每页配一张漫画插图；导演稿（explainer_plan）定节奏、金句和配音语气，配乐由 explainer_score 按画面事件合成。
+导演稿（explainer_plan）定节奏、金句和配音语气，配乐由 explainer_score 按画面事件合成。
 输入输出与 video_compose.py 一致：读 last_script_*.json，成片写 output/zh/<时间戳>.mp4，
 并更新 logs/zh/last_video.txt、video_manifest.jsonl、compose/<stem>/cover.png，
 每页定格截图写回 slides[i].image_path 供论坛图文使用。
@@ -55,7 +55,7 @@ def _workers() -> int:
 def _plan(data: dict, script: dict, work: Path, *, replan: bool) -> dict:
     key = hashlib.sha1(
         json.dumps(
-            ["v7", planner_model(), script.get("title"), script.get("hook_line"), script.get("cold_open"),
+            ["v7", planner_model(), art_enabled(), script.get("title"), script.get("hook_line"), script.get("cold_open"),
              [s.get("narration") for s in script.get("slides") or []]],
             ensure_ascii=False,
         ).encode("utf-8")
@@ -163,7 +163,7 @@ def _flag(name: str, default: str = "1") -> bool:
 
 
 def art_enabled() -> bool:
-    return _flag("AIVIDEO_EXPLAINER_ART")
+    return _flag("AIVIDEO_EXPLAINER_ART", "0")
 
 
 def hook_first_enabled() -> bool:

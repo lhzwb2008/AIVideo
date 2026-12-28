@@ -21,6 +21,8 @@ class CheckFailed(Exception):
 
 
 def verified_model(value: object, provider: str = "kiro") -> str:
+    if provider == "kiro" and value == "kimi-k3":
+        return value
     pattern = (
         r"wan[0-9]{1,2}\.[0-9]{1,2}-image(?:-pro)?"
         if provider == "wan"
@@ -123,6 +125,48 @@ def check_kiro_model(model: str) -> str:
     return f"provider=kiro model={model} Chinese text and vision verified"
 
 
+def check_render() -> str:
+    """Run one synthetic page through the real director, TTS and video encoder."""
+    from PIL import Image
+    import explainer_compose as renderer
+    from llm_vision_client import browser_model
+    from text_client import text_model
+
+    if not (text_model() == renderer.planner_model() == browser_model() == "kimi-k3"
+            and os.getenv("KIRO_MODEL_FALLBACKS") == "grok-4.7"):
+        raise CheckFailed("unexpected model settings")
+    if (renderer.art_enabled() or os.getenv("IMAGE_PROVIDER") != "none"
+            or os.getenv("AIVIDEO_VISUAL_MODE") != "explainer"
+            or os.getenv("AIVIDEO_EXPLAINER_FALLBACK") != "0"
+            or os.getenv("AIVIDEO_HOST_INTRO", "0") != "0"
+            or os.getenv("TTS_PROVIDER") != "doubao"):
+        raise CheckFailed("unexpected renderer or TTS settings")
+    if any(os.getenv(k) for k in ("CURSOR_API_KEY", "DASHSCOPE_API_KEY")):
+        raise CheckFailed("external provider credentials still active")
+    title = "换包装划算吗？"
+    script = {"title": title, "cold_open": title, "slides": [{
+        "headline": "运输损耗", "narration": "换了包装，碰伤的苹果从八箱降到两箱。",
+    }]}
+    with tempfile.TemporaryDirectory(prefix="kiro-render-") as folder:
+        tmp = Path(folder)
+        src, out = tmp / "sample.json", tmp / "sample.mp4"
+        src.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
+        # Keep the production manifest, latest video, draft history and output untouched.
+        with patch.object(renderer, "locale_logs_dir", return_value=tmp), \
+             patch.object(renderer, "FPS", 5), patch.dict(os.environ, AIVIDEO_EXPLAINER_WORKERS="1"):
+            renderer.compose(src, output=out)
+        if not renderer._has_audio(out) or renderer._duration(out) < 3:
+            raise CheckFailed("missing audio or incomplete video")
+        with Image.open(tmp / "compose/sample/cover.png") as cover, \
+             Image.open(tmp / "images/sample/slide_01.png") as slide:
+            if (cover.size != (1080, 1920) or slide.size != cover.size
+                    or cover.convert("L").getextrema()[0] > 150
+                    or slide.convert("L").getextrema()[0] > 150
+                    or slide.tobytes() == cover.tobytes()):
+                raise CheckFailed("invalid local cover or slide")
+    return kiro_result("local cover, slide and voiced MP4 verified (5 fps)")
+
+
 def check_cursor(model: str) -> str:
     import cursor_image as cursor
     from PIL import Image
@@ -216,6 +260,8 @@ def error_hint(exc: Exception) -> str:
         return str(exc)
     if type(exc).__name__ in ("TransientError", "KiroError"):
         return str(exc)
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f"subprocess failed (exit {exc.returncode})"
     message = str(exc).lower()
     if type(exc).__name__ == "CursorImageError":
         status = re.search(r"http (\d{3})", message)
@@ -226,6 +272,9 @@ def error_hint(exc: Exception) -> str:
         ("429", "rate limited"),
         ("timeout", "timeout"),
         ("chrome", "check Chrome and Playwright"),
+        ("volcengine", "check Volcengine TTS"),
+        ("doubao", "check Doubao TTS"),
+        ("ffmpeg", "check ffmpeg"),
         ("session/prompt", "Kiro request failed"),
         ("kiro-cli", "check Kiro CLI installation and authentication"),
     ):
@@ -253,13 +302,16 @@ def main() -> int:
     tests = {
         "--text": check_text, "--vision": check_vision, "--image": check_image,
         "--draft": check_draft, "--diagnose": diagnose,
+        "--render": check_render,
+        "--kiro-kimi": lambda: check_kiro_model("kimi-k3"),
+        "--kiro-grok": lambda: check_kiro_model("grok-4.7"),
         "--cursor-opus": lambda: check_cursor("claude-opus-5-6"),
         "--opus-image": check_opus_image,
         "--cursor-sonnet": lambda: check_cursor("claude-sonnet-5-6"),
         "--kiro-sonnet": lambda: check_kiro_model("claude-sonnet-5.6"),
         "--kiro-opus": lambda: check_kiro_model("claude-opus-5.6"),
     }
-    selected = set(sys.argv[1:]) or {"--text", "--vision", "--image"}
+    selected = set(sys.argv[1:]) or {"--text", "--vision"}
     if not selected.issubset(tests):
         print("Usage: python scripts/check-kiro.py", " ".join(f"[{flag}]" for flag in tests))
         return 2

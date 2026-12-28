@@ -16,15 +16,28 @@ import wan_image
 class ImageSelectionTest(unittest.TestCase):
     def setUp(self):
         for setting in [
-            patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test", "CURSOR_API_KEY": "test"}, clear=True),
+            patch.dict(os.environ, {"IMAGE_PROVIDER": "cursor", "DASHSCOPE_API_KEY": "test", "CURSOR_API_KEY": "test"}, clear=True),
             patch("cost_tracker.record_image"),
         ]:
             setting.start()
             self.addCleanup(setting.stop)
 
     @patch("wan_image.render_image")
+    @patch("cursor_image.render_image")
+    def test_disabled_by_default_even_with_keys(self, primary, backup):
+        del os.environ["IMAGE_PROVIDER"]
+        for config in ({}, {"IMAGE_PROVIDER": "none"}):
+            with patch.dict(os.environ, config):
+                self.assertEqual(image_client.model(), "none")
+                with self.assertRaisesRegex(RuntimeError, "explainer"):
+                    image_client.generate_image("apple")
+        primary.assert_not_called()
+        backup.assert_not_called()
+        cost_tracker.record_image.assert_not_called()
+
+    @patch("wan_image.render_image")
     @patch("cursor_image.render_image", return_value=b"png")
-    def test_default(self, primary, backup):
+    def test_explicit_cursor(self, primary, backup):
         result = image_client.generate_image("apple")
         self.assertEqual(result["provider"], "cursor")
         self.assertEqual(result["model"], "grok-4.7")

@@ -1,6 +1,6 @@
 # AI财知道
 
-**每天一个 AI 财经为什么**。Exa 搜集材料，Kiro 写稿和改编，Cursor Grok 生图、百炼万相备用，本地 TTS + ffmpeg 合成竖屏视频，自动发布国内多平台。
+**每天一个 AI 财经为什么**。Exa 搜集材料，Kiro 写稿和改编，本地动画生成封面和图表，豆包配音，ffmpeg 合成竖屏视频，自动发布国内多平台。
 
 > **运行环境：Windows**（定时任务日更）。完整部署见 [docs/WINDOWS-DEPLOY.md](docs/WINDOWS-DEPLOY.md)。
 
@@ -41,19 +41,19 @@
 
 ## 视觉风格
 
-默认 `AIVIDEO_VISUAL_MODE=explainer`：漫画插图 + 动态 PPT 动画 + 自动配乐，和 NBA-AI-Video 同一套。
+默认 `AIVIDEO_VISUAL_MODE=explainer`：动态信息图 + 自动配乐，和 NBA-AI-Video 同一套。
 
 - **白板手绘** 方格纸底，圆珠笔线条 + 黄/紫/珊瑚/青绿四支同明度荧光笔，手写体（`assets/fonts` 霞鹜漫黑）
-- **导演稿**（`explainer_plan.py`，Kiro 优先 Opus 5.6，不可用时用 Grok 4.7）：每页从 8 种版式（大数字/对比/柱状/表格/时间线/因果链/要点/引言）里挑，
-  同时定插图画面和运镜、每页能量、转场、3-5 个金句（气氛点）、结尾「今天记住」卡，以及每段配音语气和转折句的情绪标签。数字必须出自口播或原文
+- **导演稿**（`explainer_plan.py`，Kiro 优先 Kimi K3，不可用时用 Grok 4.7）：每页从 8 种版式（大数字/对比/柱状/表格/时间线/因果链/要点/引言）里挑，
+  同时定每页能量、转场、3-5 个金句（气氛点）、结尾「今天记住」卡，以及每段配音语气和转折句的情绪标签。数字必须出自口播或原文
 - **口播稿**（`research.py` 的 `ADAPT_SCRIPT_PROMPT`）：一期 2-3 分钟的主播节目，必须有问题、有观点、有结论，结构由模型按话题自定；
   有人物和场景、有梗有态度。`cold_open`（开场白）+ 各页 `narration` 依次拼起来就是一字不差的配音稿，页标题只上屏不念；
   `answer` 必须出现在最后两页，保证开头的问题结尾回收。页数 5-8（上限 `AIVIDEO_MAX_SLIDES`），合计尽量不超过 1000 字，两分钟上下都可以
-- **封面大字**（`AIVIDEO_HOOK_FIRST`）：成片第 0 秒就是封面（标题 + 主视觉），开场白念到 `hook_line` 那句原话时大字砸屏
-- **动效**：每页一张漫画插图先整幅砸入、说到数据前收成分格；转场（斜切擦屏/横甩/冲镜/白闪）、震屏、速度线、漏光、颗粒，60fps；
+- **封面大字**（`AIVIDEO_HOOK_FIRST`）：成片第 0 秒就是封面（标题 + 标签），开场白念到 `hook_line` 那句原话时大字砸屏
+- **动效**：转场（斜切擦屏/横甩/冲镜/白闪）、震屏、速度线、漏光、颗粒，60fps；
   金句到点白闪 + 震屏 + 重低音
 - **配乐**（`explainer_score.py`）：按每页能量程序合成，音效按画面事件卡点，人声出来自动压低音乐，响度 -14 LUFS
-- 用系统 Chrome（`LOCAL_CHROME_PATH`）逐帧渲染，失败自动退回 `comic`（Cursor 或万相漫画图 + 静态合成）
+- 用系统 Chrome（`LOCAL_CHROME_PATH`）逐帧渲染封面和页面，关闭外部插图、生图回退和数字人片头
 - 开关：`AIVIDEO_EXPLAINER_ART`（插图）、`AIVIDEO_EXPLAINER_SCORE`（配乐）、`AIVIDEO_EXPLAINER_FPS`
 - 单独预览：`.venv\Scripts\python.exe src\explainer_compose.py logs\zh\last_script_xxx.json --preview`
 
@@ -76,9 +76,9 @@
 | 步骤 | 服务 | 模型 |
 |------|------|------|
 | 工作日搜索 | Exa | `EXA_API_KEY` |
-| 写稿 / 评审 / 改编 | Kiro CLI (ACP) | `KIRO_TEXT_MODEL` |
-| 生图 | Cursor / 万相 | `CURSOR_IMAGE_MODEL / WAN_IMAGE_MODEL` |
-| TTS | 豆包声音复刻 / DashScope CosyVoice | `TTS_PROVIDER` |
+| 写稿 / 评审 / 改编 / 分镜 / 截图识别 | Kiro CLI (ACP) | `kimi-k3`，唯一备用 `grok-4.7` |
+| 封面和图表 | 本地渲染 | `explainer` |
+| TTS | 豆包声音复刻 | `TTS_PROVIDER` |
 
 ## 关键模块
 
@@ -90,8 +90,8 @@ src/
   research.py             # 深读 → 改编（含校验）
   theme_clusters.py       # 概念簇 / 科普概念去重
   batch_aivideo.py        # 选题历史
-  publish_pipeline.py     # 生图→合成→发布→归档
-  enrich_images.py / video_compose.py / tts_client.py
+  publish_pipeline.py     # 动画合成→发布→归档
+  explainer_compose.py / video_compose.py / tts_client.py
 ```
 
 ## 发布
@@ -148,10 +148,10 @@ src/
 | `AIVIDEO_MAX_VIDEOS_PER_RUN` | 工作日默认条数 |
 | `AIVIDEO_WEEKEND_MAX_VIDEOS` | 周末科普条数（默认 1） |
 | `AIVIDEO_EDU_DEDUP_DAYS` | 科普概念去重窗口（默认近似永不重复） |
-| `AIVIDEO_CURSOR_REUSE_AGENT` | 同次日更复用 Cloud Agent |
+| `KIRO_MODEL_FALLBACKS` | 唯一备用模型 `grok-4.7` |
 | `AIVIDEO_PUBLISH_*` | 各平台发布开关 |
 
-默认值都在 `config/defaults.env`，随 `git pull` 更新；`.env` 只放密钥、账号标识和本机路径（模板见 `.env.example`）。优先级：进程环境变量 > `.env` > `config/defaults.env`，要改某项就在 `.env` 写同名一行。旧的完整 `.env` 可用 `.\scripts\slim-env.ps1` 对比后加 `-Apply` 精简。
+默认值都在 `config/defaults.env`，随 `git pull` 更新；`.env` 只放密钥、账号标识和本机路径（模板见 `.env.example`）。优先级：进程环境变量 > `.env` > `config/defaults.env`，普通配置请编辑 `config/defaults.env`。旧的完整 `.env` 可用 `.\scripts\slim-env.ps1` 对比后加 `-Apply` 精简。
 
 TTS 默认克隆主播 `S_6uN8A8f22`，带语气指令；换音色只改一行（见上文「配音」）：
 
@@ -161,11 +161,4 @@ VOLCENGINE_TTS_SPEAKER=S_6uN8A8f22
 # 官方 2.0：VOLCENGINE_TTS_SPEAKER=zh_male_baqiqingshu_uranus_bigtts（资源 ID 自动切到 seed-tts-2.0）
 ```
 
-## 克隆个人音色（一次性）
-
-```powershell
-.\.venv\Scripts\python.exe src\voice_clone.py your-clip.mp4
-# 输出 voice_id，写入 .env 的 DASHSCOPE_TTS_VOICE（若用百炼）
-```
-
-部署后请按 [接口配置和自检](docs/WINDOWS-DEPLOY.md#接口配置和自检) 验证 Kiro、Cursor 和百炼。
+部署后请按 [接口配置和自检](docs/WINDOWS-DEPLOY.md#接口配置和自检) 验证 Kiro 写稿、识图和本地视频合成。

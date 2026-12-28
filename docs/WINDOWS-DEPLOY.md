@@ -10,9 +10,9 @@
 |------|------|
 | 系统 | Windows Server 2019+ 或 Windows 10/11 |
 | 权限 | 管理员（安装依赖、注册计划任务） |
-| 网络 | 可访问 GitHub、Kiro、百炼、火山 TTS、各创作者平台 |
+| 网络 | 可访问 GitHub、Kiro、Exa、火山 TTS、各创作者平台 |
 | 桌面 | **首次登录 cookie 必须 RDP 进桌面会话**（扫码/有头 Chrome） |
-| 账号 | Cursor API、Kiro API、百炼 API、火山 TTS 已开通 |
+| 账号 | Kiro API、Exa API、火山 TTS 已开通 |
 
 ---
 
@@ -79,15 +79,13 @@ git clone https://kkgithub.com/dreammis/social-auto-upload.git vendor\social-aut
 
 从 `.env.example` 复制（安装脚本已自动复制则跳过）。`.env` 只填密钥和账号，其余默认值在 `config/defaults.env`，随 `git pull` 更新：
 
-- [ ] `CURSOR_API_KEY`
-- [ ] `CURSOR_SANDBOX_REPO_URL`（Cloud Agent 沙箱仓库）
 - [ ] `KIRO_API_KEY`
 - [ ] `VOLCENGINE_TTS_API_KEY`
-- [ ] `DASHSCOPE_API_KEY`、`EXA_API_KEY`
+- [ ] `EXA_API_KEY`
 - [ ] `SAU_BIN`
 - [ ] `WECHAT_APP_ID` / `WECHAT_APP_SECRET`（若开公众号）
 
-**发布开关**默认只开抖音。要开其他平台，在 `.env` 里加对应行覆盖默认值：
+**发布开关**默认只开抖音。要开其他平台，修改 `config/defaults.env` 对应的开关：
 
 ```ini
 # 视频平台
@@ -147,7 +145,7 @@ WECHAT_DRAFT_ONLY=1
 .\make-and-publish.ps1 1 --no-publish
 ```
 
-- [ ] 生图、TTS、ffmpeg 合成成功 → `output\zh\*.mp4`
+- [ ] 本地动画、TTS、ffmpeg 合成成功 → `output\zh\*.mp4`
 - [ ] 各平台发布日志 → `logs\zh\last_*_publish.json`
 - [ ] 归档 → `archive\published\YYYYMMDD\zh\`
 
@@ -261,10 +259,8 @@ A: Windows 用 `make-and-publish.ps1` / `setup-windows.ps1`；`publish_pipeline`
 .\.venv\Scripts\python.exe scripts/check-kiro.py
 ```
 
-自检会消耗接口额度，验证中文 JSON、合成图片识别和一张真实配图。可选 `--text`、`--vision`、`--image`，不会发布。用 `--draft` 可单独测试虚构素材写稿和解析。文本和截图识别使用 Kiro CLI 的 ACP，禁用工具，每次在独立临时目录运行。ACP 的长度由提示词约束，不能直接设置采样温度。
+自检使用虚构素材，不发布。默认测试中文 JSON 和合成图片识别。可加 `--draft` 测试写稿，加 `--render` 让 Kiro 规划一页内容，调用豆包配音并在临时目录以 5 fps 合成测试短片，检查封面、正文截图与音轨。这些测试会消耗相应接口额度。
 
-日更文案、分镜和截图识别优先选择 Kiro 会话中可用的 `claude-opus-5.6`。若目录未列出它，或服务明确拒绝使用该模型，按 `KIRO_MODEL_FALLBACKS` 使用 `grok-4.7`。自检和用量日志输出实际完成请求的模型。每天新进程重新检查可用性。网络故障、鉴权或额度错误不会触发模型切换。
+日更文案、分镜和发布截图识别优先使用 Kiro `kimi-k3`，唯一备用为 Kiro `grok-4.7`。模型未列出或被拒时直接使用备用，临时错误每个模型最多尝试两次。鉴权或额度问题请检查 Kiro 账户。使用 `--kiro-kimi` 或 `--kiro-grok` 可关闭回退，单独测试相应模型的文本和识图。
 
-在实际部署环境中用 `--cursor-opus` 测试 Cursor Opus 5.6 的中文与识图，用 `--opus-image` 单独验证它调用生图工具的能力。用 `--kiro-opus`、`--cursor-sonnet`、`--kiro-sonnet` 检查对应模型。以上指定型号的测试均关闭回退，只使用合成样例。
-
-配图优先用 `CURSOR_API_KEY` 创建无仓库的 Grok 云端任务并下载内置生图工具的产物。服务故障时用 `DASHSCOPE_API_KEY` 调用北京地域的万相 2.7，审核拒绝时不切换服务。可设置 `IMAGE_PROVIDER=wan` 直接用万相。
+新部署无需 Cursor 或百炼。已有环境可运行 `.\.venv\Scripts\python.exe scripts/configure-kiro.py --disable-external`，在项目 `.env` 中注释这两家服务的设置。封面、字幕和动态图表由本机渲染。保留 `IMAGE_PROVIDER=none`、`AIVIDEO_EXPLAINER_ART=0` 和 `AIVIDEO_EXPLAINER_FALLBACK=0`。

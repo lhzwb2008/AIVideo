@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""中文流水线：工作日热点自选 / 周末科普 → Kiro 深读+改编 → 生图合成发布。
+"""中文流水线：工作日热点自选 / 周末科普 → Kiro 深读+改编 → 动画合成发布。
 
 工作日默认 1 条。不按栏目轮换，A股、国内、AI、世界只作参考。
 周末默认 1 条科普，概念不与近期重复。
@@ -59,7 +59,7 @@ def _build_research(topic: dict, *, agent_id: str | None):
 
 def main() -> int:
     load_locale_env("zh")
-    os.environ.setdefault("AIVIDEO_SOURCE", "cursor")
+    os.environ.setdefault("AIVIDEO_SOURCE", "exa")
     os.environ.setdefault("AIVIDEO_COMPLIANCE_RELAXED", "1")
     weekend = is_weekend_edu_mode()
     default_count = _default_count()
@@ -103,7 +103,7 @@ def main() -> int:
     made: list[dict] = []
     failed: list[dict] = []
     agent_id: str | None = None
-    reuse = os.environ.get("AIVIDEO_CURSOR_REUSE_AGENT", "1").strip() not in ("0", "false", "no")
+    reuse = os.environ.get("AIVIDEO_CURSOR_REUSE_AGENT", "0").strip() not in ("0", "false", "no")
 
     for index, topic in enumerate(topics, 1):
         slot = topic["slot"]

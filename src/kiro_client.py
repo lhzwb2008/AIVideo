@@ -20,16 +20,19 @@ class KiroError(RuntimeError):
 
 
 class TransientError(KiroError):
-    pass
+    def __init__(self, message: str, *, model: str | None = None):
+        super().__init__(message)
+        self.model = model
 
 
 class ModelUnavailable(KiroError):
-    """Only explicit model/region failures allow a different model."""
+    """An explicit model or region rejection can be skipped for this process."""
     rejected: str | None = None
 
 
 _local = threading.local()
 _unavailable: set[str] = set()
+_PROTOCOL_ERRORS = (ValueError, OSError, KeyError, TypeError, AttributeError)
 
 
 def last_model() -> str:
@@ -96,19 +99,22 @@ def _rpc_error(method, error):
     detail = str(error).lower()
     # Only report known service diagnostics, never arbitrary server content.
     for pattern, reason in [
-        (r"\b401\b|authenticat|unauthori[sz]ed|invalid.api.key|invalid.bearer|invalid.token", "authentication failed"),
-        (r"insufficient|quota|credit|usage.limit", "quota or credit limit"),
+        (r"\b401\b|authenticat|unauthori[sz]ed|invalid.api.key|invalid.bearer|invalid.token|expired.token|token.expired", "authentication failed"),
+        (r"\b402\b|insufficient|quota|credit|usage.limit|payment.required|balance", "quota or credit limit"),
     ]:
         if re.search(pattern, detail):
             raise KiroError(f"Kiro {method}: {reason}")
     if re.search(r"geographic|location restriction|country|region.{0,30}(?:support|allowed)|not available in", detail):
         raise ModelUnavailable(f"Kiro {method}: location restriction")
+    if re.search(r"rate[ _-]?limit|throttl|too many requests|\b429\b", detail):
+        raise TransientError(f"Kiro {method}: rate limit")
+    if re.search(r"temporarily unavailable|\b50[0234]\b", detail):
+        raise TransientError(f"Kiro {method}: temporary service failure")
     if re.search(r"model.{0,50}(?:unavailable|not found|not supported|not available|denied)|invalid.model|unsupported.model", detail):
         raise ModelUnavailable(f"Kiro {method}: model unavailable")
     if re.search(r"\b403\b|access.denied", detail):
         raise KiroError(f"Kiro {method}: access denied")
     for pattern, reason in [
-        (r"ratelimit|throttl|too many requests|\b429\b", "rate limit"),
         (r"certificate|tls error|ssl error", "TLS certificate"),
         (r"timed? ?out|timeout|connect error|connection reset|dns error", "network timeout or connection error"),
     ]:
@@ -174,15 +180,20 @@ def _exchange(proc, work, candidates, prompt):
         if models.get("currentModelId") != model:
             request("session/set_model", sessionId=session, modelId=model)
         result = request("session/prompt", sessionId=session, prompt=prompt)
+        text = "".join(chunks).strip()
+        if result.get("stopReason") != "end_turn" or not text:
+            raise TransientError("Kiro incomplete or empty response")
+        return text, result.get("usage"), model
     except ModelUnavailable as exc:
         # Start a fresh isolated session for the next candidate. Never reuse partial output.
         _unavailable.add(model)
         exc.rejected = model
         raise
-    text = "".join(chunks).strip()
-    if result.get("stopReason") != "end_turn" or not text:
-        raise TransientError("Kiro incomplete or empty response")
-    return text, result.get("usage"), model
+    except TransientError as exc:
+        exc.model = model
+        raise
+    except _PROTOCOL_ERRORS:
+        raise TransientError("Kiro ACP communication failed", model=model) from None
 
 
 def _run(cli, key, system, candidates, prompt, timeout):
@@ -198,9 +209,10 @@ def _run(cli, key, system, candidates, prompt, timeout):
             timer.start()
             try:
                 return _exchange(proc, work, candidates, prompt)
-            except (ValueError, OSError, KeyError, TypeError, AttributeError, TransientError) as exc:
+            except (*_PROTOCOL_ERRORS, TransientError) as exc:
                 if not timer.is_alive():
-                    raise TransientError(f"Kiro timeout after {timeout:g}s") from None
+                    attempted = exc.model if isinstance(exc, TransientError) else None
+                    raise TransientError(f"Kiro timeout after {timeout:g}s", model=attempted) from None
                 if isinstance(exc, TransientError):
                     raise
                 raise TransientError("Kiro ACP communication failed") from None
@@ -239,7 +251,7 @@ def complete(*, system: str, user: str, model: str, timeout: float, max_tokens: 
                 try:
                     json.loads(text)
                 except ValueError:
-                    raise TransientError("Kiro returned invalid JSON") from None
+                    raise TransientError("Kiro returned invalid JSON", model=actual) from None
             import cost_tracker
             cost_tracker.record_text(usage, model=actual)
             _local.model = actual
@@ -251,9 +263,20 @@ def complete(*, system: str, user: str, model: str, timeout: float, max_tokens: 
             if rejected not in candidates or rejected == candidates[-1]:
                 raise
             candidates = candidates[candidates.index(rejected) + 1:]
+            attempt = 1
             print(f"[kiro] {rejected}: {exc}", file=sys.stderr, flush=True)
-        except TransientError:
+        except TransientError as exc:
+            # The live catalog can already have selected a fallback. Spend one
+            # retry budget per model and never cache a transient failure.
+            if exc.model in candidates and exc.model != candidates[0]:
+                candidates = candidates[candidates.index(exc.model):]
+                attempt = 1
             if attempt == attempts:
-                raise
+                if len(candidates) == 1:
+                    raise
+                print(f"[kiro] {candidates[0]}: {exc}, trying {candidates[1]}", file=sys.stderr, flush=True)
+                candidates = candidates[1:]
+                attempt = 1
+                continue
             time.sleep(2 * attempt)
             attempt += 1
