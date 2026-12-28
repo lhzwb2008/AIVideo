@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""为脚本 JSON 的每页 slide 调用 AiHubMix 生图，写入本地 image_path。"""
+"""为脚本 JSON 的每页 slide 调用 Cursor 或万相生图，写入本地 image_path。"""
 
 from __future__ import annotations
 
@@ -67,6 +67,8 @@ def _generate_cover(
         "index": 0,
         "image_path": str(out_path.relative_to(ROOT)),
         "elapsed_s": result.get("elapsed_s"),
+        "provider": result.get("provider"),
+        "model": result.get("model"),
         "fingerprint": fp,
         "is_cover": True,
     }
@@ -123,6 +125,8 @@ def _generate_one(
         "index": idx,
         "image_path": rel_path,
         "elapsed_s": result.get("elapsed_s"),
+        "provider": result.get("provider"),
+        "model": result.get("model"),
         "revised_prompt": result.get("revised_prompt"),
         "fingerprint": fingerprint,
     }
@@ -150,8 +154,8 @@ def enrich_script_file(
             prev_fingerprints[int(entry.get("index") or 0)] = str(entry["fingerprint"])
 
     image_meta = meta["images"] = {}
-    image_meta["provider"] = "aihubmix"
-    image_meta["model"] = os.environ.get("AIHUBMIX_IMAGE_MODEL", "gpt-image-2")
+    image_meta["provider"] = os.getenv("IMAGE_PROVIDER", "cursor")
+    image_meta["model"] = os.getenv("WAN_IMAGE_MODEL", "wan2.7-image") if image_meta["provider"] == "wan" else os.getenv("CURSOR_IMAGE_MODEL", "grok-4.7")
     image_meta["generated_at"] = datetime.now(timezone.utc).isoformat()
     image_meta["slides"] = []
 
@@ -214,7 +218,7 @@ def enrich_script_file(
 
     total_tasks = len(tasks) + (1 if cover_task_needed else 0)
     if total_tasks:
-        workers = max_workers or int(os.environ.get("AIHUBMIX_PARALLEL", "5"))
+        workers = max_workers or int(os.environ.get("IMAGE_PARALLEL", "3"))
         workers = max(1, min(workers, total_tasks))
         print(f"  并行生图：{total_tasks} 张（含封面 {int(cover_task_needed)}），{workers} 路并发", file=sys.stderr)
         write_lock = threading.Lock()
@@ -281,12 +285,12 @@ def _download_url(url: str, path: Path) -> None:
 
 def main() -> int:
     load_env()
-    parser = argparse.ArgumentParser(description="为脚本 slides 生成配图（AiHubMix）")
+    parser = argparse.ArgumentParser(description="为脚本 slides 生成配图（Cursor / 万相）")
     parser.add_argument("script_file", nargs="?", default=str(ROOT / "logs" / "last_script.json"))
     parser.add_argument("--force", action="store_true", help="忽略已有图，重新生图")
     parser.add_argument(
         "--workers", type=int, default=None,
-        help="并发数；默认读 AIHUBMIX_PARALLEL，再 fallback 到 5",
+        help="并发数；默认读 IMAGE_PARALLEL，默认 3",
     )
     args = parser.parse_args()
 

@@ -610,7 +610,7 @@ def generate_host_intro(
         print(f"  [host-intro] 复用定妆 {still.name}", flush=True)
     else:
         twist = _body_twist(title)
-        print(f"  [host-intro] gpt-image-2 生图（无嘴物体：{twist}）", flush=True)
+        print(f"  [host-intro] 生成片头配图（无嘴物体：{twist}）", flush=True)
         result = generate_image(_still_prompt(title, hint=topic_hint))
         if result.get("b64_json"):
             save_b64_image(result["b64_json"], raw)

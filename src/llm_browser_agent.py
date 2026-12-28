@@ -3337,11 +3337,11 @@ async def run_agent(
     if not llm_vision_available():
         if platform_key == "xiaohongshu":
             raise LLMBrowserError(
-                "小红书仅支持 LLM 逐步发布（不可走脚本兜底），请配置 AIHUBMIX_API_KEY 或 DASHSCOPE_API_KEY。"
+                "小红书逐步发布需要视觉模型。请配置 KIRO_API_KEY，使用 Qwen 时请配置 DASHSCOPE_API_KEY。"
             )
         raise LLMBrowserError(
-            "确定性步骤未完成，且未配置 LLM API Key（AIHUBMIX_API_KEY 或 DASHSCOPE_API_KEY）。"
-            "请检查 .env，或通过 scripts/publish-llm-browser.sh 启动以自动加载 .env。"
+            "脚本投稿未完成，需要视觉模型接手。请在 .env 中配置 KIRO_API_KEY，"
+            "使用 Qwen 时请配置 DASHSCOPE_API_KEY。"
         )
 
     llm_label = "逐步发布" if platform_key == "xiaohongshu" else "投稿/异常"

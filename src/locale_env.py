@@ -33,7 +33,7 @@ def _apply_env_sections(path: Path, *, force_overlay: bool, secrets_only: bool =
         return
     section = "shared"
     ignored: list[str] = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         m = _SECTION_RE.match(raw.strip())
         if m:
             section = m.group(1).lower()

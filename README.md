@@ -1,6 +1,6 @@
 # AI财知道
 
-**每天一个 AI 财经为什么**。Cursor Cloud Agent 联网调研 + Claude Opus 深读改编，AiHubMix 生图，本地 TTS + ffmpeg 合成竖屏视频，自动发布国内多平台。
+**每天一个 AI 财经为什么**。Cursor Cloud Agent 联网调研 + Claude Opus 深读改编，Cursor Grok 生图、百炼万相备用，本地 TTS + ffmpeg 合成竖屏视频，自动发布国内多平台。
 
 > **运行环境：Windows**（定时任务日更）。完整部署见 [docs/WINDOWS-DEPLOY.md](docs/WINDOWS-DEPLOY.md)。
 
@@ -53,7 +53,7 @@
 - **动效**：每页一张漫画插图先整幅砸入、说到数据前收成分格；转场（斜切擦屏/横甩/冲镜/白闪）、震屏、速度线、漏光、颗粒，60fps；
   金句到点白闪 + 震屏 + 重低音
 - **配乐**（`explainer_score.py`）：按每页能量程序合成，音效按画面事件卡点，人声出来自动压低音乐，响度 -14 LUFS
-- 用系统 Chrome（`LOCAL_CHROME_PATH`）逐帧渲染，失败自动退回 `comic`（gpt-image-2 漫画图 + 静态合成）
+- 用系统 Chrome（`LOCAL_CHROME_PATH`）逐帧渲染，失败自动退回 `comic`（Cursor / 万相 漫画图 + 静态合成）
 - 开关：`AIVIDEO_EXPLAINER_ART`（插图）、`AIVIDEO_EXPLAINER_SCORE`（配乐）、`AIVIDEO_EXPLAINER_FPS`
 - 单独预览：`.venv\Scripts\python.exe src\explainer_compose.py logs\zh\last_script_xxx.json --preview`
 
@@ -62,8 +62,7 @@
 豆包 TTS 2.0。导演稿给每段一句语气指令（`context_texts`），给转折句加情绪标签（`<cot text=惊讶>…</cot>`），
 `VOLCENGINE_TTS_EMOTION=0` 可关。
 
-- **复刻音色**（`S_` 开头）：须 `VOLCENGINE_TTS_MODEL=seed-tts-2.0-expressive` 才吃语气和标签；expressive 偶尔吞字，
-  所以合成后用 whisper 核对口播里的数字，漏了重试一次，再漏就退回 standard 平读（`VOLCENGINE_TTS_VERIFY=0` 可关）
+- **复刻音色**（`S_` 开头）：须 `VOLCENGINE_TTS_MODEL=seed-tts-2.0-expressive` 才吃语气和标签。合成报错时退回 standard 平读，数字请人工核对。
 - **官方 2.0 音色**（`*_uranus_bigtts`）：只填 `VOLCENGINE_TTS_SPEAKER`，资源 ID 自动切到 `seed-tts-2.0`，支持语气指令，不支持句内标签
 
 ## 流程
@@ -76,9 +75,9 @@
 
 | 步骤 | 服务 | 模型 |
 |------|------|------|
-| 写稿 | Cursor Cloud Agent | `CURSOR_MODEL_ID`（默认 `grok-4.6`） |
-| 评审 / 改编 | AiHubMix Chat | `AIHUBMIX_TEXT_MODEL` |
-| 生图 | AiHubMix Images | `AIHUBMIX_IMAGE_MODEL` |
+| 写稿 | Cursor Cloud Agent | `CURSOR_MODEL_ID`（默认 `grok-4.7`） |
+| 评审 / 改编 | Kiro CLI (ACP) | `KIRO_TEXT_MODEL` |
+| 生图 | Cursor / 万相 | `CURSOR_IMAGE_MODEL / WAN_IMAGE_MODEL` |
 | TTS | 豆包声音复刻 / DashScope CosyVoice | `TTS_PROVIDER` |
 
 ## 关键模块
@@ -168,3 +167,5 @@ VOLCENGINE_TTS_SPEAKER=S_6uN8A8f22
 .\.venv\Scripts\python.exe src\voice_clone.py your-clip.mp4
 # 输出 voice_id，写入 .env 的 DASHSCOPE_TTS_VOICE（若用百炼）
 ```
+
+部署后请按 [接口配置和自检](docs/WINDOWS-DEPLOY.md#接口配置和自检) 验证 Kiro、Cursor 和百炼。

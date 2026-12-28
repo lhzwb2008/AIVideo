@@ -1,8 +1,4 @@
-"""多模态 chat（浏览器发布 LLM 兜底）。
-
-默认 LLM_BROWSER_MODEL=claude-opus-4-8（AiHubMix 视觉）。
-步数：Opus 默认 20，Qwen 默认 30（LLM_BROWSER_MAX_STEPS 可覆盖）。
-"""
+"""浏览器发布截图识别。默认 Kiro，显式指定 Qwen 模型时使用百炼。"""
 
 from __future__ import annotations
 
@@ -16,7 +12,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from text_client import api_key, base_url, text_timeout
+from kiro_client import complete, find_cli
+from text_client import text_model, text_timeout
 
 _RETRY_HTTP_CODES = {408, 425, 429, 500, 502, 503, 504}
 
@@ -26,11 +23,7 @@ def _env(name: str, default: str = "") -> str:
 
 
 def browser_model() -> str:
-    return (
-        _env("LLM_BROWSER_MODEL")
-        or _env("AIHUBMIX_TEXT_MODEL")
-        or "claude-opus-4-8"
-    )
+    return _env("LLM_BROWSER_MODEL") or text_model()
 
 
 def _model_uses_dashscope(model: str) -> bool:
@@ -61,28 +54,22 @@ def browser_max_steps(platform_key: str | None = None) -> int:
 
 
 def browser_provider_label() -> str:
-    return "DashScope" if _model_uses_dashscope(browser_model()) else "AiHubMix"
+    return "DashScope" if _model_uses_dashscope(browser_model()) else "Kiro"
 
 
 def llm_vision_available() -> bool:
     model = browser_model()
     if _model_uses_dashscope(model):
         return bool(_env("DASHSCOPE_API_KEY"))
-    return bool(_env("AIHUBMIX_API_KEY"))
+    return bool(_env("KIRO_API_KEY") and find_cli())
 
 
-def _vision_request_config(model: str) -> tuple[str, str, int]:
-    if _model_uses_dashscope(model):
-        key = _env("DASHSCOPE_API_KEY")
-        if not key:
-            raise RuntimeError("缺少 DASHSCOPE_API_KEY（Qwen 视觉模型）")
-        base = _env(
-            "DASHSCOPE_BASE_URL",
-            "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        ).rstrip("/")
-        timeout = int(_env("DASHSCOPE_TIMEOUT", _env("AIHUBMIX_TEXT_TIMEOUT", "120")))
-        return key, f"{base}/chat/completions", timeout
-    return api_key(), f"{base_url()}/chat/completions", text_timeout()
+def _vision_request_config() -> tuple[str, str, int]:
+    key = _env("DASHSCOPE_API_KEY")
+    if not key:
+        raise RuntimeError("缺少 DASHSCOPE_API_KEY（Qwen 视觉模型）")
+    base = _env("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1").rstrip("/")
+    return key, f"{base}/chat/completions", int(_env("DASHSCOPE_TIMEOUT", "120"))
 
 
 def _image_part(path: Path) -> dict[str, Any]:
@@ -104,6 +91,10 @@ def vision_chat(
     model: str | None = None,
     max_tokens: int = 280,
 ) -> str:
+    model_name = model or browser_model()
+    if not _model_uses_dashscope(model_name):
+        return complete(system=system, user=user_text, model=model_name, screenshot=screenshot,
+                        max_tokens=max_tokens, timeout=text_timeout())
     user_content: str | list[dict[str, Any]]
     if screenshot and screenshot.is_file():
         user_content = [
@@ -122,15 +113,14 @@ def vision_chat(
         "max_tokens": max_tokens,
     }
 
-    model_name = str(body["model"])
-    api_key_val, url, timeout = _vision_request_config(model_name)
+    api_key_val, url, timeout = _vision_request_config()
     headers = {
         "Authorization": f"Bearer {api_key_val}",
         "Content-Type": "application/json",
     }
-    max_attempts = int(_env("AIHUBMIX_MAX_RETRIES", "3"))
+    max_attempts = int(_env("DASHSCOPE_MAX_RETRIES", "3"))
     last_err: Exception | None = None
-    provider = "DashScope" if _model_uses_dashscope(model_name) else "AiHubMix"
+    provider = "DashScope"
 
     for attempt in range(1, max_attempts + 1):
         req = urllib.request.Request(
@@ -154,12 +144,6 @@ def vision_chat(
                     )
                 if not isinstance(content_out, str) or not content_out.strip():
                     raise RuntimeError(f"vision chat content 为空: {raw[:300]}")
-                try:
-                    import cost_tracker
-
-                    cost_tracker.record_text(data.get("usage"), model=model_name)
-                except Exception:
-                    pass
                 return content_out
         except urllib.error.HTTPError as e:
             err_body = e.read().decode("utf-8", errors="replace") if e.fp else ""

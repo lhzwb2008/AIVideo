@@ -10,9 +10,9 @@
 |------|------|
 | 系统 | Windows Server 2019+ 或 Windows 10/11 |
 | 权限 | 管理员（安装依赖、注册计划任务） |
-| 网络 | 可访问 GitHub、AiHubMix、火山 TTS、各创作者平台 |
+| 网络 | 可访问 GitHub、Kiro、百炼、火山 TTS、各创作者平台 |
 | 桌面 | **首次登录 cookie 必须 RDP 进桌面会话**（扫码/有头 Chrome） |
-| 账号 | Cursor API、AiHubMix API、火山 TTS 已开通 |
+| 账号 | Cursor API、Kiro API、百炼 API、火山 TTS 已开通 |
 
 ---
 
@@ -81,7 +81,7 @@ git clone https://kkgithub.com/dreammis/social-auto-upload.git vendor\social-aut
 
 - [ ] `CURSOR_API_KEY`
 - [ ] `CURSOR_SANDBOX_REPO_URL`（Cloud Agent 沙箱仓库）
-- [ ] `AIHUBMIX_API_KEY`
+- [ ] `KIRO_API_KEY`
 - [ ] `VOLCENGINE_TTS_API_KEY`
 - [ ] `DASHSCOPE_API_KEY`、`EXA_API_KEY`
 - [ ] `SAU_BIN`
@@ -250,3 +250,17 @@ A: Windows 用 `make-and-publish.ps1` / `setup-windows.ps1`；`publish_pipeline`
 .\scripts\login-cn.ps1 douyin --check   # 校验登录
 .\register-daily-publish.ps1 -At 08:00
 ```
+
+## 接口配置和自检
+
+在项目根目录运行以下 PowerShell 命令。Kiro CLI 如果尚未安装，会下载并校验官方安装包，在本项目的 `vendor/kiro` 解包。第二步在隐藏输入提示中粘贴 Kiro 密钥，更新本机 `.env` 并移除旧服务配置。
+
+```powershell
+.\.venv\Scripts\python.exe scripts/install-kiro.py
+.\.venv\Scripts\python.exe scripts/configure-kiro.py
+.\.venv\Scripts\python.exe scripts/check-kiro.py
+```
+
+自检会消耗接口额度，验证中文 JSON、合成图片识别和一张真实配图。可选 `--text`、`--vision`、`--image`，不会发布。文本和截图识别使用 Kiro CLI 的 ACP，禁用工具，每次在独立临时目录运行。ACP 的长度由提示词约束，不能直接设置采样温度。
+
+配图优先用 `CURSOR_API_KEY` 创建无仓库的 Grok 云端任务并下载内置生图工具的产物。服务故障时用 `DASHSCOPE_API_KEY` 调用北京地域的万相 2.7，审核拒绝时不切换服务。可设置 `IMAGE_PROVIDER=wan` 直接用万相。

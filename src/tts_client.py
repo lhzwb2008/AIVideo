@@ -11,6 +11,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import uuid
+import warnings
 from base64 import b64decode
 from html import escape
 from pathlib import Path
@@ -153,35 +154,6 @@ def apply_marks(text: str, marks: list[tuple[str, str]]) -> str:
         out.append(text[pos:i] + f"<cot text={tag}>" + text[i:j] + "</cot>")
         pos = j
     return "".join(out) + text[pos:]
-
-
-def _transcribe(path: Path) -> str:
-    import requests
-
-    base = _env("AIHUBMIX_BASE_URL", "https://api.inferera.com/v1").rstrip("/")
-    with path.open("rb") as f:
-        resp = requests.post(
-            f"{base}/audio/transcriptions",
-            headers={"Authorization": f"Bearer {_env('AIHUBMIX_API_KEY')}"},
-            data={"model": _env("VOLCENGINE_TTS_VERIFY_MODEL", "whisper-1"), "language": "zh"},
-            files={"file": (path.name, f, "audio/mpeg")},
-            timeout=120,
-        )
-    resp.raise_for_status()
-    return str(resp.json().get("text") or "")
-
-
-def missing_numbers(path: Path, text: str) -> list[str]:
-    """expressive 偶尔吞字：转写一遍，口播里两位以上的数字没读出来就算漏。转写本身失败时不拦。"""
-    want = [n for n in re.findall(r"\d+(?:\.\d+)?", text) if len(n) >= 2]
-    if not want or not _env("AIHUBMIX_API_KEY"):
-        return []
-    try:
-        heard = re.sub(r"[^\d.]+", " ", _transcribe(path))
-    except Exception as exc:  # noqa: BLE001
-        print(f"[tts] 转写核对跳过：{exc}", file=sys.stderr)
-        return []
-    return [n for n in want if n not in heard]
 
 
 def doubao_additions(speaker: str, *, tone: str = "", tagged: bool = False) -> dict[str, Any]:
@@ -622,6 +594,11 @@ def _synthesize_doubao(
     tone: str = "",
     marks: list[tuple[str, str]] | None = None,
 ) -> Path:
+    if _env_bool("VOLCENGINE_TTS_VERIFY"):
+        warnings.warn(
+            "已设置 VOLCENGINE_TTS_VERIFY，但当前 Kiro 接口不支持音频转写。本次配音跳过数字核对。",
+            RuntimeWarning,
+        )
     tempo = atempo()
     synth_out = out_path
     tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
@@ -658,21 +635,6 @@ def _synthesize_doubao(
                     )
                     parts.append(part)
                 _ffmpeg_concat(parts, synth_out, pause_ms=pre_gap, sr=sr)
-            styled = (tone or marks) and emotion_enabled()
-            risky = styled and _cot_supported(voice_id or doubao_speaker()) and _env_bool("VOLCENGINE_TTS_VERIFY", True)
-            lost = missing_numbers(synth_out, prepared) if risky else []
-            if lost:
-                print(f"[tts] 分句版漏读 {lost}，改回整段合成", file=sys.stderr)
-                _doubao_synth_once(
-                    text,
-                    out_path=synth_out,
-                    voice_id=voice_id,
-                    audio_format=audio_format,
-                    sr=sr,
-                    rate=rate,
-                    timeout=timeout,
-                    model_id="seed-tts-2.0-standard" if styled else None,
-                )
         elif do_segment and len(sentences) > 1:
             with tempfile.TemporaryDirectory(prefix="tts_parts_") as tmp:
                 tmpdir = Path(tmp)
@@ -695,23 +657,14 @@ def _synthesize_doubao(
             plain = dict(text=text, out_path=synth_out, voice_id=voice_id, audio_format=audio_format,
                          sr=sr, rate=rate, timeout=timeout)
             styled = (tone or marks) and emotion_enabled()
-            risky = styled and _cot_supported(voice_id or doubao_speaker()) and _env_bool("VOLCENGINE_TTS_VERIFY", True)
-            ok = False
-            for attempt in range(2 if styled else 0):
+            if styled:
                 try:
                     _doubao_synth_once(**plain, tone=tone, marks=marks)
                 except RuntimeError as exc:
-                    print(f"[tts] 带语气合成失败：{exc}", file=sys.stderr)
-                    break
-                lost = missing_numbers(synth_out, text) if risky else []
-                if not lost:
-                    ok = True
-                    break
-                print(f"[tts] 带语气版漏读 {lost}（第 {attempt + 1} 次）", file=sys.stderr)
-            if not ok:
-                if styled:
-                    print("[tts] 改用 standard 平读", file=sys.stderr)
-                _doubao_synth_once(**plain, model_id="seed-tts-2.0-standard" if styled else None)
+                    print(f"[tts] 带语气合成失败，改用 standard 平读。{exc}", file=sys.stderr)
+                    _doubao_synth_once(**plain, model_id="seed-tts-2.0-standard")
+            else:
+                _doubao_synth_once(**plain)
         return _postprocess_audio(synth_out, out_path, tempo=tempo)
     finally:
         if tmp_ctx is not None:

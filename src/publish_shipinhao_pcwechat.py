@@ -1517,7 +1517,7 @@ def open_publish_page(*, skip_nav: bool = False) -> PublishSession:
     raise PcWeChatPublishError(
         "cannot open publish form from channels home. Minimize PowerShell, keep WeChat "
         f"Channels feed (视频号首页) visible, then rerun.{hint} "
-        "Set WECHAT_VISION_NAV=1 + AIHUBMIX_API_KEY, or tune "
+        "Set WECHAT_VISION_NAV=1 and KIRO_API_KEY (DASHSCOPE_API_KEY for Qwen), or tune "
         "WECHAT_CHANNELS_MY_* / WECHAT_POST_VIDEO_* in .env."
     )
 

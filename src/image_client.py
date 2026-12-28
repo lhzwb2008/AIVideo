@@ -1,14 +1,11 @@
-"""AiHubMix OpenAI-compatible image generation (gpt-image-2 / gpt-image-1)."""
+"""Cursor Grok 内置工具生成配图，百炼万相备用。"""
 
 from __future__ import annotations
 
 import base64
-import json
 import os
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -17,81 +14,26 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
-def api_key() -> str:
-    key = _env("AIHUBMIX_API_KEY")
-    if not key:
-        raise RuntimeError("缺少 AIHUBMIX_API_KEY")
-    return key
-
-
-def base_url() -> str:
-    return _env("AIHUBMIX_BASE_URL", "https://api.inferera.com/v1").rstrip("/")
+class ModerationBlocked(RuntimeError):
+    """配图未通过审核。"""
 
 
 def model() -> str:
-    return _env("AIHUBMIX_IMAGE_MODEL", "gpt-image-2")
+    if _env("IMAGE_PROVIDER", "cursor") == "wan":
+        return _env("WAN_IMAGE_MODEL", "wan2.7-image")
+    return _env("CURSOR_IMAGE_MODEL", "grok-4.7")
 
 
 def image_size() -> str:
-    return _env("AIHUBMIX_IMAGE_SIZE", "1024x1536")
+    return _env("IMAGE_SIZE", "1024x1536")
 
 
 def image_quality() -> str:
-    return _env("AIHUBMIX_IMAGE_QUALITY", "high")
+    return _env("IMAGE_QUALITY", "low")
 
 
 def image_timeout() -> float:
-    return float(_env("AIHUBMIX_IMAGE_TIMEOUT", "300"))
-
-
-_RETRY_HTTP_CODES = {408, 412, 425, 429, 500, 502, 503, 504}
-
-
-def _http_post(url: str, body: dict[str, Any], *, timeout: float, headers: dict[str, str] | None = None) -> dict[str, Any]:
-    req_headers = {
-        "Authorization": f"Bearer {api_key()}",
-        "Content-Type": "application/json",
-    }
-    if headers:
-        req_headers.update(headers)
-    last_err: Exception | None = None
-    max_attempts = int(os.environ.get("AIHUBMIX_MAX_RETRIES", "4"))
-    for attempt in range(1, max_attempts + 1):
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-            headers=req_headers,
-            method="POST",
-        )
-        try:
-            resp = urllib.request.urlopen(req, timeout=timeout)
-            raw = resp.read().decode("utf-8", errors="replace")
-            resp.close()
-            return json.loads(raw)
-        except BaseException as exc:
-            etype = type(exc).__name__
-            code = getattr(exc, "code", None)
-            try:
-                body_txt = exc.read().decode("utf-8", errors="replace") if hasattr(exc, "read") else ""
-            except Exception:
-                body_txt = ""
-            print(
-                f"  ⚠️  生图失败（第 {attempt}/{max_attempts}） {etype} code={code}: {(str(exc) or body_txt)[:300]}",
-                file=sys.stderr,
-                flush=True,
-            )
-            transient = (
-                isinstance(exc, (TimeoutError, urllib.error.URLError, ConnectionError))
-                or (code is not None and code in _RETRY_HTTP_CODES)
-            )
-            if transient and attempt < max_attempts:
-                wait = min(20.0, 3.0 * attempt)
-                print(f"  → {wait:.1f}s 后重试 …", file=sys.stderr, flush=True)
-                time.sleep(wait)
-                last_err = exc
-                continue
-            raise RuntimeError(f"{etype}({code}): {str(exc) or body_txt[:500]}") from exc
-    raise RuntimeError(f"重试用尽: {last_err}")
+    return float(_env("IMAGE_TIMEOUT", "300"))
 
 
 def comic_style_prefix(*, kind: str = "panel") -> str:
@@ -196,45 +138,42 @@ def generate_image(
     quality: str | None = None,
     timeout: float | None = None,
 ) -> dict[str, Any]:
-    """调用 /v1/images/generations，返回 {b64_json, url, revised_prompt}。"""
-    body: dict[str, Any] = {
-        "model": model(),
-        "prompt": prompt,
-        "n": 1,
-        "size": size or image_size(),
-    }
-    q = quality or image_quality()
-    m = model()
-    if not m.startswith("gpt-4o-image"):
-        body["quality"] = q
+    """返回适配封面、片头与各页插图的 PNG。审核拒绝交给上层处理。"""
+    import cost_tracker
+    import cursor_image
+    import wan_image
 
-    started = time.time()
-    data = _http_post(
-        f"{base_url()}/images/generations",
-        body,
-        timeout=timeout or image_timeout(),
-    )
-    item = (data.get("data") or [{}])[0]
-    if not isinstance(item, dict):
-        raise RuntimeError(f"生图响应异常: {json.dumps(data, ensure_ascii=False)[:400]}")
-    try:
-        import cost_tracker
-        cost_tracker.record_image(data.get("usage"), model=m)
-    except Exception:
-        pass
-
-    result: dict[str, Any] = {
-        "elapsed_s": round(time.time() - started, 1),
-        "model": m,
-        "revised_prompt": item.get("revised_prompt") or prompt,
+    started = time.monotonic()
+    provider = _env("IMAGE_PROVIDER", "cursor")
+    if provider not in {"cursor", "wan"}:
+        raise ValueError("IMAGE_PROVIDER 仅支持 cursor 或 wan")
+    params = dict(size=size or image_size(), quality=quality or image_quality(),
+                  timeout=timeout or image_timeout())
+    selected = model()
+    if provider == "cursor":
+        try:
+            png = cursor_image.render_image(prompt, model=selected, **params)
+        except cursor_image.CursorModerationBlocked as exc:
+            raise ModerationBlocked(str(exc)) from exc
+        except cursor_image.CursorImageError as exc:
+            if not _env("DASHSCOPE_API_KEY"):
+                raise
+            print(f"  [image] {exc}，改用百炼万相", file=sys.stderr, flush=True)
+            provider = "wan"
+    if provider == "wan":
+        selected = _env("WAN_IMAGE_MODEL", "wan2.7-image")
+        try:
+            png = wan_image.render_image(prompt, model=selected, **params)
+        except wan_image.WanModerationBlocked as exc:
+            raise ModerationBlocked(str(exc)) from exc
+    cost_tracker.record_image(None, model=selected)
+    return {
+        "elapsed_s": round(time.monotonic() - started, 1),
+        "provider": provider,
+        "model": selected,
+        "revised_prompt": prompt,
+        "b64_json": base64.b64encode(png).decode("ascii"),
     }
-    if item.get("b64_json"):
-        result["b64_json"] = item["b64_json"]
-    if item.get("url"):
-        result["url"] = item["url"]
-    if not result.get("b64_json") and not result.get("url"):
-        raise RuntimeError(f"生图无图片数据: {json.dumps(item, ensure_ascii=False)[:400]}")
-    return result
 
 
 def save_b64_image(b64_data: str, path: Path) -> Path:

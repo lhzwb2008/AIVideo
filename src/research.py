@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """文章驱动的调研流水线（项目唯一管线）：
 
-1. Exa/固定信息源搜索过去 N 天 AI 与财经热点 → Claude Opus 4.7 (low) 筛候选
-2. Claude Opus 4.7 评审挑 1 篇
-3. Exa /contents 取该文全文 → Claude Opus 4.7 抽出段落 outline / 数字 / 引语 / 场景 / 真实结尾
-4. Claude Opus 4.7 基于深读细节改编为问句标题的 3-10 页中文短视频脚本
+1. Exa/固定信息源搜索过去 N 天 AI 与财经热点，由 Kiro 文本模型筛选候选
+2. 评审并选出 1 篇
+3. Exa /contents 取该文全文，提取段落 outline / 数字 / 引语 / 场景 / 真实结尾
+4. 基于深读细节改编为问句标题的 3-10 页中文短视频脚本
 
 输出 schema 与 enrich_images.py / video_compose.py 兼容。
 """
@@ -123,7 +123,7 @@ def extract_topic_candidates(text: str) -> list[dict]:
 
 
 # ============================================================
-# 阶段一：Exa 搜 + Opus 4.7 筛 3 篇候选
+# 阶段一：Exa 搜索，Kiro 文本模型筛选 3 篇候选
 # ============================================================
 EXA_QUERIES_EN = [
     "most discussed AI article this week long-form analysis",
@@ -258,7 +258,7 @@ def _exa_search_pool(
     *, days: int, exclude_urls: list[str] | None,
     queries: list[str] | None = None,
 ) -> list[dict]:
-    """跑多条 query 拉一大批 Exa 结果，去重 + 去 exclude，返回供 Opus 评审用的精简视图。"""
+    """跑多条 query 拉一大批 Exa 结果，去重 + 去 exclude，返回供评审用的精简视图。"""
     start = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00.000Z")
     excl = {u.strip() for u in (exclude_urls or []) if u.strip()}
     pool: list[dict] = []
@@ -399,7 +399,7 @@ def _pick_from_pool(
     exclude_urls: list[str] | None,
     recent_topics: list[str] | None = None,
 ) -> list[dict]:
-    """让 Opus 在给定（中文或英文）池里挑 n 篇候选。"""
+    """让文本模型在给定（中文或英文）池里挑 n 篇候选。"""
     if not pool:
         return []
     print(f"  📥 Exa {lang_label}池共 {len(pool)} 条（去重去 exclude 后），让 {text_model()} 筛 {n} 篇…")
@@ -594,7 +594,7 @@ def score_articles(
     *,
     recent_topics: list[str] | None = None,
 ) -> tuple[list[dict], dict]:
-    """用 Opus 给候选逐条打分（遗留 API；主流程已改用 Cursor 槽位选题）。"""
+    """用文本模型给候选逐条打分，供旧版流程使用。"""
     max_candidates = int(os.environ.get("AIVIDEO_SCORE_MAX_CANDIDATES", "40"))
     cand_view = []
     for i, c in enumerate(candidates, 1):
@@ -703,7 +703,7 @@ def pick_article(
 
 
 # ============================================================
-# 阶段 1.5：Cursor 深度读文章，把所有细节捞回来给 Opus
+# 阶段 1.5：深读文章，提取改编所需的细节
 # ============================================================
 DEEP_READ_SYSTEM = """你是 AI 内容研究员。用户消息会给你一篇文章的全文（中文或英文，由 Exa 抓取）。请把它完整读一遍，再把所有可能用于短视频改编的素材**穷尽式**地抽取出来。最终所有字段都用**中文**输出（如果原文是英文，translate；如果原文是中文，直接转写）。
 
@@ -835,7 +835,7 @@ def deep_read_article(
     agent_id: str | None,
     full_text: str | None = None,
 ) -> tuple[dict, str | None]:
-    """Exa 抓全文 → Opus 4.7 抽细节，返回细节字典。
+    """从给定全文或 Exa 抓取的全文中提取细节，返回细节字典。
 
     full_text 给定时直接用它当原文（指定话题模式下用户自带内容/已搜回来的正文），
     跳过 Exa /contents 抓取。
@@ -941,7 +941,7 @@ def author_details_from_knowledge(
     provided_content: str | None = None,
     reference_only: bool = False,
 ) -> dict:
-    """没有合适文章时，让 Opus 基于自身知识产出科普向 details。
+    """没有合适文章时，让文本模型基于自身知识产出科普向 details。
 
     reference_only=True 时，provided_content 仅作"背景参考材料"：当材料与你
     所知的最新情况冲突时，以最新、最准确的数字/事实为准（用于"指定话题但没有
@@ -1984,7 +1984,7 @@ def adapt_article_to_script(
     details: dict,
     agent_id: str | None = None,
 ) -> tuple[dict, str | None]:
-    """用 Claude Opus 4.7（via AiHubMix）基于 details 把文章改编成脚本 JSON。
+    """用 Kiro 文本模型基于 details 把文章改编成脚本 JSON。
 
     agent_id 仅用于占位/兼容旧调用，本步骤不再使用 Cursor Cloud。
     """
@@ -2179,7 +2179,7 @@ def run_article_research(
 
         try:
             if not details:
-                print("[1b] Cursor 深读原文，抽取段落/数字/引语/场景/结尾…")
+                print(f"[1b] {text_model()} 深读原文，抽取段落/数字/引语/场景/结尾…")
                 details, agent_id = deep_read_article(article, agent_id=agent_id)
                 details_path.write_text(
                     json.dumps(details, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -2188,7 +2188,7 @@ def run_article_research(
                   f"引语 {len(details.get('all_quotes') or [])} 条 / "
                   f"数字 {len(details.get('all_numbers') or [])} 个")
 
-            print("[1c] Opus 4.7 按文章自身节奏改编为 3-10 页中文脚本…")
+            print(f"[1c] {text_model()} 按文章自身节奏改编为 3-10 页中文脚本…")
             script, _ = adapt_article_to_script(article, details=details)
             break
         except Exception as exc:  # noqa: BLE001
@@ -2235,7 +2235,7 @@ def run_article_research(
 def main() -> int:
     load_env()
     parser = argparse.ArgumentParser(
-        description="文章驱动调研：Cursor 找/深读热点长文 → Opus 4.7 评审/改编中文问答短视频脚本"
+        description="用 Exa 搜索热点长文，由 Kiro 文本模型评审、深读并改编为中文问答短视频脚本"
     )
     parser.add_argument("-o", "--output", default=str(ROOT / "logs" / "last_script.json"))
     parser.add_argument("--days", type=int, default=7, help="搜索时间窗（天），默认 7")
@@ -2244,7 +2244,7 @@ def main() -> int:
     parser.add_argument("--use-selection", action="store_true",
                         help="跳过找文章，复用 logs/last_article.json")
     parser.add_argument("--auto-pick", action="store_true",
-                        help="不交互，直接由 Opus 4.7 选最佳")
+                        help="不交互，直接由文本模型选最佳")
     args = parser.parse_args()
 
     exclude_urls = [u.strip() for u in (args.exclude_urls or "").split(",") if u.strip()]
@@ -2252,7 +2252,7 @@ def main() -> int:
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     src_desc = f"Exa 近 {args.days} 天"
-    print(f"[research] 文章驱动 | 候选={src_desc} | 评审/深读/改编={text_model()} (effort=low)")
+    print(f"[research] 文章驱动 | 候选={src_desc} | 评审/深读/改编={text_model()}")
 
     try:
         script, _ = run_article_research(
