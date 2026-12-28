@@ -72,8 +72,19 @@ def _prepare(root: Path, key: str, system: str, model: str):
 
 def _rpc_error(method, error):
     detail = str(error).lower()
+    # Only report known service diagnostics, never arbitrary server content.
     for pattern, reason in [
-        (r"401|403|authenticat|unauthori[sz]ed|invalid.api.key|access.denied", "authentication or access denied"),
+        (r"geographic|location|country|region.{0,20}(?:support|allowed)|not available in", "location restriction"),
+        (r"invalid.api.key|invalid.bearer|invalid.token|unauthorizedexception", "invalid credentials"),
+        (r"model.{0,25}(?:unavailable|not found|not supported|not available|denied)|invalid.model", "model unavailable"),
+        (r"ratelimit|throttl|too many requests|\b429\b", "rate limit"),
+        (r"certificate|tls error|ssl error", "TLS certificate"),
+        (r"timed? ?out|timeout|connect error|connection reset|dns error", "network timeout or connection error"),
+    ]:
+        if re.search(pattern, detail):
+            raise TransientError(f"Kiro {method}: {reason}")
+    for pattern, reason in [
+        (r"\b40[13]\b|authenticat|unauthori[sz]ed|invalid.api.key|access.denied", "authentication or access denied"),
         (r"insufficient|quota|credit|usage.limit", "quota or credit limit"),
         (r"unsupported.model|invalid.model", "unsupported model"),
     ]:

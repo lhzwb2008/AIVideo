@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
+import hashlib
+import re
 import json
 import os
 import subprocess
@@ -123,11 +125,58 @@ def error_hint(exc: Exception) -> str:
     return "client or response validation failed"
 
 
+def diagnose() -> None:
+    """Synthetic text-only probes. Print only fixed labels and model identifiers."""
+    import kiro_client as client
+    from text_client import text_model
+    key = os.environ["KIRO_API_KEY"].strip()
+    print("Key fingerprint (sha256 prefix):", hashlib.sha256(key.encode()).hexdigest()[:10], flush=True)
+    original = client._rpc_error
+    terms = (
+        "unauthorized", "forbidden", "anonymous", "accessdenied", "exception", "blocked",
+        "denied", "unsupported", "invalid", "api key", "expired", "authentication",
+        "unauthenticated", "permission", "not permitted", "account", "subscription",
+        "country", "region", "geographic", "location", "territory", "ip address",
+        "available", "plan", "model", "profile", "endpoint", "service", "internal",
+        "connection", "timeout", "network", "failed to send", "stream", "response",
+        "rate limit", "throttl", "quota", "limit", "billing", "credit", "exceeded",
+        "request", "token", "validation", "retry", "bad gateway", "cloudfront",
+        "cloudflare", "error", "transport", "refused", "context", "capacity", "overloaded",
+    )
+
+    def diagnostic_error(method, error):
+        detail = str(error).replace(key, "").lower()
+        tags = [t for t in terms if t in detail]
+        statuses = re.findall(r"\b[45]\d\d\b", detail)
+        print("RPC indicators:", ", ".join(tags + statuses[:3]), flush=True)
+        original(method, error)
+
+    client._rpc_error = diagnostic_error
+    os.environ["KIRO_MAX_ATTEMPTS"] = "1"
+    try:
+        for model in dict.fromkeys([text_model(), "auto", "grok-4.7"]):
+            print("Testing Kiro", model if re.fullmatch(r"[a-z0-9.-]{1,36}", model) else "default", flush=True)
+            try:
+                value = client.complete(system="Reply with OK only.", user="Say OK.",
+                                        model=model, timeout=90, max_tokens=40)
+                print("[PASS]" if value.strip().upper().startswith("OK") else "[FAIL] response", flush=True)
+            except Exception as exc:
+                print("[FAIL]", error_hint(exc), flush=True)
+            else:
+                break
+    finally:
+        client._rpc_error = original
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--diagnose"]:
+        prepare()
+        diagnose()
+        return 0
     tests = {"--text": check_text, "--vision": check_vision, "--image": check_image}
     selected = set(sys.argv[1:]) or set(tests)
     if not selected.issubset(tests):
-        print("Usage: python scripts/check-kiro.py [--text] [--vision] [--image]")
+        print("Usage: python scripts/check-kiro.py [--text] [--vision] [--image] or --diagnose")
         return 2
     failed = False
     for flag, run in [("--setup", prepare), *tests.items()]:
