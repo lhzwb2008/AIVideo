@@ -125,7 +125,7 @@ def _rpc_error(method, error):
 
 
 def _exchange(proc, work, candidates, prompt):
-    seq, total, session = 0, 0, None
+    seq, total, answer_size, session = 0, 0, 0, None
     chunks = []
 
     def send(**payload):
@@ -134,7 +134,7 @@ def _exchange(proc, work, candidates, prompt):
         proc.stdin.flush()
 
     def request(method, **params):
-        nonlocal seq, total
+        nonlocal seq, total, answer_size
         seq += 1
         send(id=seq, method=method, params=params)
         while True:
@@ -142,7 +142,9 @@ def _exchange(proc, work, candidates, prompt):
             if not raw:
                 raise TransientError(f"Kiro {method}: CLI disconnected")
             total += len(raw)
-            if total > 2_000_000:
+            # Kiro can send thousands of small updates. Keep separate limits
+            # for a line, the wire protocol (including metadata), and saved text.
+            if len(raw) > 2_000_000 or total > 16_000_000:
                 raise KiroError("Kiro response too large")
             if not raw.startswith(b"{"):
                 continue
@@ -158,6 +160,9 @@ def _exchange(proc, work, candidates, prompt):
                         and data.get("sessionId") == session
                         and update.get("sessionUpdate") == "agent_message_chunk"
                         and content.get("type") == "text"):
+                    answer_size += len(content["text"].encode("utf-8"))
+                    if answer_size > 2_000_000:
+                        raise KiroError("Kiro response too large")
                     chunks.append(content["text"])
             elif msg.get("id") == seq:
                 if msg.get("error") or not isinstance(msg.get("result"), dict):

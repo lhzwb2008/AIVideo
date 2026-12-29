@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""动态 PPT 合成：替代「生图 + 漫画合成」。口播沿用脚本原文，画面由 HTML 模板逐帧渲染。
+"""财经解说合成。保留口播、标题封面和图文定格，正文按分镜逐帧绘制。
 
-画风沿用漫画版：米黄方格纸、圆珠笔线条、黄/紫/珊瑚/青绿四支荧光笔、手写字。版式、数字和图表按口播逐个画出来，
+日更由 Kiro 编排手账动画，AIVIDEO_KINETIC=0 切回旧版 HTML。
 导演稿（explainer_plan）定节奏、金句和配音语气，配乐由 explainer_score 按画面事件合成。
 输入输出与 video_compose.py 一致：读 last_script_*.json，成片写 output/zh/<时间戳>.mp4，
 并更新 logs/zh/last_video.txt、video_manifest.jsonl、compose/<stem>/cover.png，
@@ -55,7 +55,7 @@ def _workers() -> int:
 def _plan(data: dict, script: dict, work: Path, *, replan: bool) -> dict:
     key = hashlib.sha1(
         json.dumps(
-            ["v7", planner_model(), art_enabled(), script.get("title"), script.get("hook_line"), script.get("cold_open"),
+            ["v8", planner_model(), art_enabled(), script.get("title"), script.get("hook_line"), script.get("cold_open"),
              [s.get("narration") for s in script.get("slides") or []]],
             ensure_ascii=False,
         ).encode("utf-8")
@@ -323,6 +323,8 @@ def _prepare(script_file: Path, *, replan: bool = False):
 
     date = datetime.now().strftime("%Y.%m.%d")
     payload = {
+        "title": title,
+        "category": category,
         "slides": pages,
         "subs": subs,
         "hold": hold,
@@ -338,7 +340,8 @@ def _prepare(script_file: Path, *, replan: bool = False):
         "recap": plan.get("recap") or [],
         "mood": plan.get("mood") or "hype",
     }
-    html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/", json.dumps(payload, ensure_ascii=False))
+    embedded = json.dumps(payload, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
+    html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/", embedded)
     page = ex / "explainer_page.html"
     page.write_text(html, encoding="utf-8")
     return data, script, work, page, pages, voices, total, cover_end, payload["mood"]
@@ -389,9 +392,9 @@ async def _render(page_path: Path, frames: int, frame_dir: Path, stills: list[tu
             await page.close()
             return n
 
-        counts = await asyncio.gather(*(lane(k) for k in range(workers)))
+        counts = await asyncio.gather(*(lane(k) for k in range(min(workers, frames))))
         page = await _open_page(browser, page_path)
-        events = await page.evaluate("window.__sfx || []")
+        events = await page.evaluate("window.__sfx || []") if frames else []
         await page.evaluate("window.setHideSubs(true)")
         for t, path in stills:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -415,21 +418,26 @@ def _encode(frame_dir: Path, out: Path) -> Path:
     return out
 
 
-def _mix_voice(voices: list[tuple[Path, float]], silent: Path, total: float, out: Path) -> Path:
-    cmd = [ffmpeg_executable(), "-y", "-loglevel", "error", "-i", str(silent)]
+def _mix_voice(voices: list[tuple[Path, float]], silent: Path | None, total: float, out: Path) -> Path:
+    """Mix the timed narration with or without a video stream."""
+    cmd = [ffmpeg_executable(), "-y", "-loglevel", "error"]
+    if silent is not None:
+        cmd += ["-i", str(silent)]
     filters = []
     for i, (vo, at) in enumerate(voices):
         cmd += ["-i", str(vo)]
         ms = int(at * 1000)
-        filters.append(f"[{i + 1}:a]aresample={vc.TTS_SAMPLE_RATE},adelay={ms}|{ms}[v{i}]")
+        stream = i + (1 if silent is not None else 0)
+        filters.append(f"[{stream}:a]aresample={vc.TTS_SAMPLE_RATE},adelay={ms}|{ms}[v{i}]")
     labels = "".join(f"[v{i}]" for i in range(len(voices)))
     filters.append(f"{labels}amix=inputs={len(voices)}:normalize=0:duration=longest,apad,atrim=0:{total:.3f}[a]")
-    cmd += [
-        "-filter_complex", ";".join(filters),
-        "-map", "0:v", "-map", "[a]", "-c:v", "copy",
-        "-c:a", "aac", "-b:a", "128k", "-ar", str(vc.TTS_SAMPLE_RATE), "-ac", "2",
-        "-t", f"{total:.3f}", "-movflags", "+faststart", str(out),
-    ]
+    cmd += ["-filter_complex", ";".join(filters)]
+    if silent is None:
+        cmd += ["-map", "[a]", "-c:a", "pcm_s16le"]
+    else:
+        cmd += ["-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
+                "-b:a", "128k", "-movflags", "+faststart"]
+    cmd += ["-ar", str(vc.TTS_SAMPLE_RATE), "-ac", "2", "-t", f"{total:.3f}", str(out)]
     subprocess.run(cmd, check=True)
     return out
 
@@ -480,24 +488,47 @@ def _splice_intro(main: Path, intro: Path, at: float, out: Path) -> Path:
 def compose(script_file: Path, *, output: Path | None = None, replan: bool = False) -> Path:
     data, script, work, page, pages, voices, total, cover_end, mood = _prepare(script_file, replan=replan)
     ex = work / "explainer"
-    frames = int(round(total * FPS))
+    kinetic = _flag("AIVIDEO_KINETIC")
+    frames = 0 if kinetic else int(round(total * FPS))
     frame_dir = ex / "frames"
-    shutil.rmtree(frame_dir, ignore_errors=True)
-    frame_dir.mkdir()
     stills = _stills(pages, script_file, work)
-    _log(f"[explainer] 渲染 {frames} 帧（{total:.1f}s，{_workers()} 路并行）")
+    if kinetic:
+        _log(f"[kinetic] 提取封面和 {len(stills) - 1} 张图文定格")
+    else:
+        shutil.rmtree(frame_dir, ignore_errors=True)
+        frame_dir.mkdir()
+        _log(f"[explainer] 渲染 {frames} 帧（{total:.1f}s，{_workers()} 路并行）")
     done, events = asyncio.run(_render(page, frames, frame_dir, stills))
     if done != frames:
         raise RuntimeError(f"帧数不对：{done}/{frames}")
-    silent = _encode(frame_dir, ex / "explainer_silent.mp4")
-    shutil.rmtree(frame_dir, ignore_errors=True)
     scored = score_enabled()
+    mix = ex / "explainer_mix.wav"
+    voiced = ex / "explainer_voice.mp4"
+    if kinetic:
+        # Supply a current narration track to ingest even on the first run.
+        # The director runs once, and its event list drives the existing score.
+        _mix_voice(voices, None, total, mix)
+        tools = ROOT / "scripts" / "kinetic"
+        subprocess.run([sys.executable, "-u", str(tools / "production.py"), str(ex), "--plan-only"], check=True)
+        board_dir = work / "kinetic"
+        events = json.loads((board_dir / "events.json").read_text(encoding="utf-8"))
     if scored:
         _log(f"[explainer] 自动配乐（{mood}，{len(events)} 个音效点）")
-        mix = explainer_score.build(total=total, pages=pages, mood=mood, events=events, voices=voices, out=ex / "explainer_mix.wav")
-        voiced = _mux(silent, mix, total, ex / "explainer_voice.mp4")
+        explainer_score.build(total=total, pages=pages, mood=mood, events=events, voices=voices, out=mix)
+    if kinetic:
+        _log("[kinetic] 按分镜渲染财经动画，30 fps")
+        subprocess.run([sys.executable, "-u", str(tools / "film.py"),
+                        str(board_dir / "board.json"), str(mix), str(voiced),
+                        "--cover", str(work / "cover.png"), "--badge", str(ex / "badge.png")], check=True)
+        if not voiced.is_file() or not _has_audio(voiced):
+            raise RuntimeError("财经动画输出缺少视频文件或音轨")
     else:
-        voiced = _mix_voice(voices, silent, total, ex / "explainer_voice.mp4")
+        silent = _encode(frame_dir, ex / "explainer_silent.mp4")
+        shutil.rmtree(frame_dir, ignore_errors=True)
+        if scored:
+            _mux(silent, mix, total, voiced)
+        else:
+            _mix_voice(voices, silent, total, voiced)
 
     title = str(script.get("title") or "").strip()
     hook_text = (pages[0].get("hook") or {}).get("text", "")
@@ -519,7 +550,9 @@ def compose(script_file: Path, *, output: Path | None = None, replan: bool = Fal
 
     for s, (_, path) in zip(script.get("slides") or [], stills[1:]):
         s["image_path"] = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+    renderer = "kinetic" if kinetic else "html"
     script["explainer"] = {
+        "renderer": renderer,
         "layouts": [p["visual"]["layout"] for p in pages if p["type"] == "content"],
         "hook": hook_text,
         "duration": round(total, 2),
@@ -539,6 +572,7 @@ def compose(script_file: Path, *, output: Path | None = None, replan: bool = Fal
             "script": str(script_file),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "compose": "explainer",
+            "renderer": renderer,
             "bgm": f"score:{mood}" if scored else (str(bgm) if bgm else ""),
         }, ensure_ascii=False) + "\n")
     return output

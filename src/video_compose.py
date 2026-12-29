@@ -16,7 +16,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -871,7 +870,12 @@ def ensure_outro_clip(*, script_stem: str = "") -> Path:
     return clip_path
 
 
-_PHRASE_SPLIT = re.compile(r"[，。！？；,!?;\n]+")
+_PHRASE_SPLIT = re.compile(r"[，。！？；!?;\n]+|(?<!\d),|,(?!\d{3}(?:\D|$))")
+_SPOKEN_AMOUNT = re.compile(
+    r"[+−-]?[¥￥$€]?\d+(?:,\d{3})*(?:\.\d+)?"
+    r"(?:万亿|千亿|百亿|十亿|亿|千万|百万|万|千)?"
+    r"(?:美元|人民币|港元|欧元|日元|元|[%％‰]|个百分点|个基点|基点|倍|股|台|年|季度|月|日)?"
+)
 
 
 def _subtitle_phrase_max_chars() -> int:
@@ -892,9 +896,14 @@ def split_narration(text: str, max_chars: int | None = None) -> list[str]:
     for phrase in raw:
         while len(phrase) > max_chars:
             cut = max_chars
-            for i in range(max_chars - 6, max_chars):
+            for i in range(max(0, max_chars - 6), max_chars):
                 if i < len(phrase) and phrase[i] in break_chars:
                     cut = i + 1
+                    break
+            # Keep amounts intact when grouping the same cues for subtitles and motion.
+            for match in _SPOKEN_AMOUNT.finditer(phrase):
+                if match.start() < cut < match.end():
+                    cut = match.start() or match.end()
                     break
             out.append(phrase[:cut])
             phrase = phrase[cut:].lstrip()

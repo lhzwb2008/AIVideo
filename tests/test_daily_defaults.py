@@ -28,6 +28,7 @@ class DailyDefaultsTest(unittest.TestCase):
         self.assertEqual(os.environ["TTS_PROVIDER"], "doubao")
         self.assertEqual(os.environ["IMAGE_PROVIDER"], "none")
         self.assertEqual(os.environ["AIVIDEO_VISUAL_MODE"], "explainer")
+        self.assertEqual(os.environ["AIVIDEO_KINETIC"], "1")
         for setting in ("AIVIDEO_AI_COVER", "AIVIDEO_EXPLAINER_ART",
                         "AIVIDEO_EXPLAINER_FALLBACK", "AIVIDEO_HOST_INTRO"):
             self.assertEqual(os.getenv(setting, "0"), "0")

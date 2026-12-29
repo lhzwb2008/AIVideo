@@ -110,6 +110,17 @@ class KiroClientTest(unittest.TestCase):
         self.assertTrue(all(m["error"]["code"] == -32601 for m in replies))
         self.tracker.record_text.assert_called_once_with({"inputTokens": 12}, model=_MODEL)
 
+    def test_metadata_does_not_consume_the_answer_budget(self):
+        self.proc.stdout = stream(result(1), session(), *([chunk("x", kind="agent_thought_chunk")] * 12500),
+                                  chunk("短回复"), result(3, stopReason="end_turn"))
+        self.assertEqual(kiro.complete(**_REQUEST), "短回复")
+
+    def test_aggregate_text_is_still_bounded(self):
+        self.proc.stdout = stream(result(1), session(), chunk("x"*1_200_000), chunk("字"*300_000),
+                                  result(3, stopReason="end_turn"))
+        with self.assertRaisesRegex(kiro.KiroError, "too large"):
+            kiro.complete(**_REQUEST)
+
     def test_sets_requested_mode_and_model_before_sending_screenshot(self):
         self.proc.stdout = stream(
             result(1), session("default", "different"), result(3), result(4),

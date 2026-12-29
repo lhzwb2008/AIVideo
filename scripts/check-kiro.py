@@ -129,6 +129,7 @@ def check_render() -> str:
     """Run one synthetic page through the real director, TTS and video encoder."""
     from PIL import Image
     import explainer_compose as renderer
+    from kinetic.proof import inspect_video
     from llm_vision_client import browser_model
     from text_client import text_model
 
@@ -136,6 +137,7 @@ def check_render() -> str:
             and os.getenv("KIRO_MODEL_FALLBACKS") == "grok-4.7"):
         raise CheckFailed("unexpected model settings")
     if (renderer.art_enabled() or os.getenv("IMAGE_PROVIDER") != "none"
+            or not renderer._flag("AIVIDEO_KINETIC")
             or os.getenv("AIVIDEO_VISUAL_MODE") != "explainer"
             or os.getenv("AIVIDEO_EXPLAINER_FALLBACK") != "0"
             or os.getenv("AIVIDEO_HOST_INTRO", "0") != "0"
@@ -143,17 +145,17 @@ def check_render() -> str:
         raise CheckFailed("unexpected renderer or TTS settings")
     if any(os.getenv(k) for k in ("CURSOR_API_KEY", "DASHSCOPE_API_KEY")):
         raise CheckFailed("external provider credentials still active")
-    title = "换包装划算吗？"
-    script = {"title": title, "cold_open": title, "slides": [{
-        "headline": "运输损耗", "narration": "换了包装，碰伤的苹果从八箱降到两箱。",
+    title = "一块芯片，怎么跑起来？"
+    script = {"title": title, "category": "ai", "hook_line": "先看一块芯片",
+              "cold_open": "先看一块芯片，再把它装进服务器。", "slides": [{
+        "headline": "谁在帮芯片工作", "narration": "芯片负责计算，服务器还要给它供电、散热。",
     }]}
     with tempfile.TemporaryDirectory(prefix="kiro-render-") as folder:
         tmp = Path(folder)
         src, out = tmp / "sample.json", tmp / "sample.mp4"
         src.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
         # Keep the production manifest, latest video, draft history and output untouched.
-        with patch.object(renderer, "locale_logs_dir", return_value=tmp), \
-             patch.object(renderer, "FPS", 5), patch.dict(os.environ, AIVIDEO_EXPLAINER_WORKERS="1"):
+        with patch.object(renderer, "locale_logs_dir", return_value=tmp):
             renderer.compose(src, output=out)
         if not renderer._has_audio(out) or renderer._duration(out) < 3:
             raise CheckFailed("missing audio or incomplete video")
@@ -164,7 +166,12 @@ def check_render() -> str:
                     or slide.convert("L").getextrema()[0] > 150
                     or slide.tobytes() == cover.tobytes()):
                 raise CheckFailed("invalid local cover or slide")
-    return kiro_result("local cover, slide and voiced MP4 verified (5 fps)")
+        board = json.loads((tmp / "compose/sample/kinetic/board.json").read_text(encoding="utf-8"))
+        models = {verified_model(s["model"]) for s in board["shots"]} | {verified_model(board["model"])}
+        if not models or not models.issubset({"kimi-k3", "grok-4.7"}):
+            raise CheckFailed("unexpected storyboard model")
+        inspect_video(out, tmp / "compose/sample/cover.png", board["coverSeconds"])
+    return kiro_result(f"3s cover, slide and voiced kinetic MP4 verified (30 fps, shots={len(board['shots'])}, director={','.join(sorted(models))})")
 
 
 def check_cursor(model: str) -> str:

@@ -688,9 +688,36 @@ function buildCover(pg) {
       const g = pg.burst(R - 150, top + 10, 140, s.stamp, now, s.stamp.length > 2 ? 60 : 80, -10);
       stampPulse(pg, g, R - 150, top + 10, hold + .05);
     }
-  } else if (s.stamp) {
-    const g = pg.burst(790, Math.min(1400, Math.max(1330, y + 390)) - 180, 150, s.stamp, now, s.stamp.length > 2 ? 64 : 84, -10);
-    stampPulse(pg, g, 790, Math.min(1400, Math.max(1330, y + 390)) - 180, hold + .05);
+  } else {
+    // Match the old notebook margins. Draw below the last row of tags, avoiding
+    // directional arrows or invented market data on the auto-selected cover.
+    const cy = Math.max(1180, y + 225), rad = Math.min(136, 1468 - cy);
+    if (rad >= 75) {
+      const cx = s.stamp ? 272 : 540;
+      const icon = el("g", { transform: `translate(${cx} ${cy}) rotate(-9) scale(${rad / 128})`,
+        stroke: INK, "stroke-width": 6, "stroke-linecap": "round", "stroke-linejoin": "round" }, pg.ink);
+      if (DATA.category === "ai" || /芯片|算力|GPU|大模型/i.test(DATA.title || "")) {
+        for (let i = -2; i <= 2; ++i) {
+          const v = i * 33;
+          el("path", { d: `M${v} -129v258 M-129 ${v}h258`, "stroke-width": 10 }, icon);
+        }
+        el("rect", { x:-100,y:-100,width:200,height:200,rx:14,fill:"#7ED0C6" }, icon);
+        el("rect", { x:-66,y:-66,width:132,height:132,rx:9,fill:"#FBF6E4" }, icon);
+        el("path", {d:"M-46 20V-35H-15 M-46 41H6 M20 -36H44V19 M43 41H32", fill:"none",stroke:PINK}, icon);
+        el("rect", { x:-19,y:-18,width:38,height:36,rx:3,fill:GOLD }, icon);
+      } else {
+        el("circle", { cx:8,cy:10,r:113,fill:"#E6B13D" }, icon);
+        el("circle", { cx:0,cy:0,r:113,fill:GOLD }, icon);
+        el("circle", { cx:0,cy:0,r:93,stroke:"#B57922",fill:"none","stroke-width":4 }, icon);
+        el("path", {d:"M-42 -53L0 2L42 -53 M0 2V60 M-39 4H39 M-39 30H39",fill:"none","stroke-width":12},icon);
+      }
+      el("path", {d:"M141 -51l37 -16 M148 -15h50 M145 24l40 13",stroke:TEAL_INK},icon);
+      if (s.stamp) {
+        const size = Math.min(84, 1.62 * rad / [...s.stamp].length);
+        const g = pg.burst(790, cy, rad, s.stamp, now, size, -10);
+        stampPulse(pg, g, 790, cy, hold + .05);
+      }
+    }
   }
   /* 口播一开口，标题整体一震 */
   pg.track(hold, .5, (q) => {
