@@ -87,8 +87,11 @@ def trajectory(layer, seconds):
         elif action == "fall":
             y += 30*_smooth((d+.27)/.47)
         elif action == "bounce":
-            # One approach, contact at the cue, one small rebound, then rest.
-            if d <= 0:
+            # Slide paper into place and settle at the cue. A second rise
+            # looks like a glitch on a document or a stack of banknotes.
+            if layer["kind"] in ("cash", "report", "contract", "pick", "tag", "calendar"):
+                y -= 16*(1-_smooth((d+.43)/.43))
+            elif d <= 0:
                 y -= 26*(1-_smooth((d+.37)/.37))
             elif d < .46:
                 y -= 12*math.sin(math.pi*d/.46)**2

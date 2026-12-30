@@ -67,6 +67,19 @@ class MotionTests(unittest.TestCase):
                     self.assertAlmostEqual(v,w)
                 self.assertEqual(a[0],450)
 
+    def test_paper_settles_but_ball_rebounds(self):
+        layer = dict(action="bounce", when=40, keys=[
+            [0,205,533,320,-5,100], [38,395,533,320,0,100], [100,395,533,320,0,100]])
+        for kind in ("cash", "contract", "report", "pick", "calendar", "tag"):
+            sample = motion.trajectory(dict(layer, kind=kind), 4.7)
+            ys = [sample(i/141)[1] for i in range(142)]
+            self.assertLess(ys[0], ys[-1])
+            self.assertEqual(ys, sorted(ys))
+            self.assertEqual(set(ys[57:]), {533})
+        ball = motion.trajectory(dict(layer, kind="ball"), 4.7)
+        self.assertGreater(ball(.4)[1], ball(.45)[1])
+        self.assertEqual(ball(.4)[1], ball(.6)[1])
+
     def test_baked_samples_are_repeatable_and_keep_the_source(self):
         layer = dict(kind="contract", action="swing", keys=copy.deepcopy(self.keys))
         board = dict(fps=30, shots=[dict(start=3, end=8.35, layers=[layer])])
