@@ -5,24 +5,12 @@ import argparse
 from pathlib import Path
 
 if __package__:
-    from . import director, film, ingest
+    from . import director, film, ingest, motion
 else:
     import director
     import film
     import ingest
-
-
-def _visible_width(layer: dict, at: float) -> float:
-    """Match the eased keyframe interpolation used by market.js place()."""
-    keys = layer["keys"]
-    for a, b in zip(keys, keys[1:]):
-        if at <= b[0]:
-            break
-    p = max(0, min(1, (at - a[0]) / (b[0] - a[0])))
-    q = .22 * p + .78 * p * p * (3 - 2 * p)
-    if a[5] + q * (b[5] - a[5]) < 30:
-        return 0
-    return a[3] + q * (b[3] - a[3])
+    import motion
 
 
 def motion_events(shots: list[dict], *, visible_from: float = 0) -> list[dict]:
@@ -44,12 +32,12 @@ def motion_events(shots: list[dict], *, visible_from: float = 0) -> list[dict]:
             elif action == "fold":
                 sound = "swish"
             elif action in ("hit", "bounce", "shake", "fall"):
-                when += 7 if action == "fall" else 0
+                when += 20 / duration if action == "fall" else 0
                 sound = "thump" if action != "shake" else "tick"
             else:
                 continue  # Continuous drift, rotation and breathing have no impact.
-            width = _visible_width(layer, when)
-            if width < 60 or when >= 100:
+            _, _, width, _, opacity, _ = motion.trajectory(layer, duration)(when / 100)
+            if opacity < 30 or width < 60 or when >= 100:
                 continue
             t = start + duration * when / 100
             if sound in ("scratch", "swish"):
@@ -61,9 +49,9 @@ def motion_events(shots: list[dict], *, visible_from: float = 0) -> list[dict]:
             # The emphasized tag fades in from -3.5% to +7.5% around emphAt.
             candidates.append((2, 0, start + duration * (shot["emphAt"] + 2) / 100, "pop"))
         if i + 1 < len(shots) and shot["cut"] != "match":
-            # market.js draws the transition during the *outgoing* shot's last .26s.
+            # market.js draws the transition during the *outgoing* shot's last .34s.
             sound = {"shutter": "tick", "iris": "swish", "curtain": "swish"}.get(shot["cut"], "whoosh")
-            candidates.append((1, 0, end - (.23 if sound == "swish" else .13), sound))
+            candidates.append((1, 0, end - (.27 if sound == "swish" else .17), sound))
 
         selected = []
         for rank, _, t, sound in sorted(candidates, reverse=True):

@@ -2,7 +2,7 @@
    Title safe area and subtitle baseline are independent of model transforms. */
 (() => {
 'use strict';
-const c=document.querySelector('canvas').getContext('2d',{alpha:false});
+let c=document.querySelector('canvas').getContext('2d',{alpha:false});
 const shots=board.shots,pi=Math.PI,deg=pi/180,TAU=2*pi;
 // Use the four highlighters and paper from explainer_template.html. The model
 // chooses a motif and its accent for each shot, never a full-screen colour.
@@ -42,10 +42,10 @@ function wave(x,y,w,a,period,color,weight){
 }
 function ground(s,cy,t,u){
  box(0,0,900,1600,sheet);
- // 54 px grid in the original 1080 px output, drifting at the legacy rate.
+ // Anchor the paper to the screen. The illustration moves on the page.
  const grid='rgba(150,140,110,.16)';
- for(let x=-10-(t*5/1.2)%45;x<900;x+=45)line(x,0,x,1600,grid,1.67);
- for(let y=-10-(t*2.5/1.2)%45;y<1600;y+=45)line(0,y,900,y,grid,1.67);
+ for(let x=-10;x<900;x+=45)line(x,0,x,1600,grid,1.67);
+ for(let y=-10;y<1600;y+=45)line(0,y,900,y,grid,1.67);
  const vig=c.createRadialGradient(414,736,428,414,736,1040);
  vig.addColorStop(0,'rgba(70,50,20,0)');vig.addColorStop(1,'rgba(70,50,20,.13)');
  box(0,0,900,1600,vig);
@@ -143,34 +143,41 @@ function strike(n,p){
  }
 }
 const ratios={...MarketArt.ratios,stamp:.4,tape:.2,tag:.3,arrow:.32,trail:.4,bar:.3,lock:1.16};
+// Sample the same time-based curve in all workers, also for random seeks.
 function place(l,u){
- const A=l.keys;
- let j=1;while(j<A.length-1&&100*u>A[j][0])j++;
- const a=A[j-1],b=A[j],p=clamp((100*u-a[0])/(b[0]-a[0])),q=.22*p+.78*sm(0,1,p);
- return a.slice(1).map((x,i)=>lerp(x,b[i+1],q))
+ const a=l.track,at=u*(a.length-1),i=Math.min(a.length-2,Math.floor(at));
+ return a[i].map((v,j)=>lerp(v,a[i+1][j],at-i))
+}
+// A partially transparent stamp must fade as a single object. Otherwise
+// its shadow, background and letters overlap at different apparent opacities.
+let buffer;
+function composite(alpha,draw){
+ if(alpha>=.9999){draw();return}
+ const dst=c;
+ if(!buffer)buffer=new OffscreenCanvas(dst.canvas.width,dst.canvas.height).getContext('2d');
+ buffer.resetTransform();
+ buffer.clearRect(0,0,buffer.canvas.width,buffer.canvas.height);
+ buffer.setTransform(dst.getTransform());
+ buffer.lineCap=buffer.lineJoin='round';
+ c=buffer;
+ try{draw()}finally{c=dst}
+ c.save();c.resetTransform();c.globalAlpha=alpha;c.drawImage(buffer.canvas,0,0);c.restore()
 }
 function layer(l,u,t,tint){
- let [x,y,w,r,a]=place(l,u);if(a<.2||w<1)return;
- const d=u-l.when/100,hit=Math.exp(-Math.abs(d)*17),v=sm(-.06,.08,d);
- if(l.action==='shake')x+=Math.sin(d*97)*25*hit;
- if(l.action==='bounce')y-=Math.abs(Math.sin(d*24))*61*hit;
- if(l.action==='hover')y+=Math.sin(t*2.4+x)*10;
- if(l.action==='drift')x+=Math.sin(t*1.4+y)*17;
- if(l.action==='spin'&&!l.text)r+=190*sm(0,1,u);
- if(l.action==='swing')r+=Math.sin(t*2.8+x)*6;
- if(l.action==='hit')w*=1+.12*hit;
- if(l.action==='pulse')w*=1+.045*Math.sin(t*5);
- if(l.action==='fall')y+=32*v-19*hit;
+ let [x,y,w,r,a,hit]=place(l,u);if(a<.2||w<1)return;
+ const d=u-l.when/100;
  const aspect=ratios[l.kind]||1,cos=Math.abs(Math.cos(r*deg)),sin=Math.abs(Math.sin(r*deg));
  // Constrain an item's rotated outline, including model overshoot. Keep an item
  // partially offscreen only during its explicitly faded entrances and exits.
- const bw=cos+aspect*sin,bh=sin+aspect*cos;
+ // A round outline does not change its bounding box as it turns.
+ const round=['ball','coin','ring'].includes(l.kind);
+ const bw=round?1:cos+aspect*sin,bh=round?1:sin+aspect*cos;
  w=Math.min(w,842/bw,760/bh);
  const q=sm(24,86,a),dx=.5*w*bw,dy=.5*w*bh;
  x=lerp(x,clamp(x,18+dx,882-dx),q);y=lerp(y,clamp(y,6+dy,774-dy),q);
  const f=P[l.color],accent=tint===f?(f===gold?P.mint:gold):tint;
- fade(a/100,()=>pose(x,y,r,w/400,()=>{
-  if(l.action==='fold')c.scale(1-.83*hit,1);
+ composite(a/100,()=>pose(x,y,r,w/400,()=>{
+  if(l.action==='fold')c.scale(1-(l.text ? .21 : .58)*hit,1);
   if(l.action==='draw'){c.beginPath();c.rect(-215,-450,430*sm(0,.32,u),900);c.clip()}
   if(Object.hasOwn(MarketArt.ratios,l.kind))MarketArt.draw(c,l.kind,400,u,{color:f,accent,ink,paper,text:l.text});
   else deco(l,u,t,f);
@@ -257,18 +264,18 @@ window.paintFrame=t=>{
  let i=shots.findIndex(s=>s.end>t);if(i<0)i=shots.length-1;
  let s=shots[i],left=s.end-t,cut=s.cut;
  c.setTransform(1.2,0,0,1.2,0,0);c.lineCap=c.lineJoin='round';scene(i,t);
- if(i+1<shots.length&&left<.26&&cut!=='match'){
-  const p=sm(.26,0,left);
+ if(i+1<shots.length&&left<.34&&cut!=='match'){
+  const p=sm(.34,0,left);
   c.save();c.beginPath();
   if(cut==='iris')c.arc(450,750,1000*p,0,TAU);
-  else if(cut==='shutter'){for(let j=0;j<10;j++)c.rect(j*90,0,91*p,1600)}
+  else if(cut==='shutter')c.rect(0,800-801*p,900,1602*p);
   else if(cut==='curtain'){c.rect(0,0,p*452,1600);c.rect(900-452*p,0,452*p,1600)}
   else if(cut==='wipe')c.rect(0,0,900,1601*p);
   else {const a=-411+1340*p;c.moveTo(0,0);c.lineTo(a+405,0);c.lineTo(a,1600);c.lineTo(0,1600);c.closePath()}
   c.clip();scene(i+1,s.end);c.restore();
-  if(cut==='iris')oval(450,750,1000*p,1000*p,null,pop,13);
-  if(cut==='slant'){const a=-411+1340*p;line(a+405,0,a,1600,pop,28);line(a+423,0,a+18,1600,ink,9)}
-  if(cut==='wipe')line(0,1601*p,900,1601*p,pop,17)
+  if(cut==='iris')oval(450,750,1000*p,1000*p,null,hi,6);
+  if(cut==='slant'){const a=-411+1340*p;line(a+405,0,a,1600,hi,14)}
+  if(cut==='wipe')line(0,1601*p,900,1601*p,hi,9)
  }
  lettering(i,t)
 };

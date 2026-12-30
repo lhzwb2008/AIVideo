@@ -30,7 +30,7 @@ KINDS = set(("coin cash chart report chip server factory bank phone cart house b
 BACKS = "burst grid split spotlight wood diagonal tunnel paper".split()
 TONES = "forest ivory scarlet midnight amber sea".split()
 TRANSITIONS = "wipe match iris curtain slant shutter".split()
-ACTIONS = "hover spin hit cancel fall bounce swing fold pulse shake draw drift".split()
+ACTIONS = "hover spin hit cancel fall bounce swing fold pulse hold shake draw drift".split()
 COLORS = "ink paper hot gold mint blue".split()
 SHAPES = "path circle line box".split()
 
@@ -207,14 +207,15 @@ def pitch(data, shots):
 SCORE = """按指定镜号生成手账动画。米黄色方格纸背景已画好，标题、字幕在物件区外。只画与本段口播有关的物体。
 相邻镜头要有联系，避免连续相同构图。使用空间距离、穿过、接力、翻面、叠合、遮挡后揭示等动作解释口播。不要画价格曲线、虚构柱状图、收益承诺、Logo、真人或代码。方向箭头只表示原文明确的关系，不推测涨跌。禁止投资建议。
 只可将本镜 words 里的连续原话逐字摘为 emph (至多13字) 或 text (至多10字)，保留正负、币种、单位、期间、否定及约数。缺乏合适文字时留空。emph 是标题下的重点，避免重复 head。emphAt 是它出现的百分比，要和口播对齐。flip=true 时标题移至下方。
-tone 是局部点缀色，选 forest ivory scarlet midnight amber sea，back 是淡底纹，选 burst grid split spotlight wood diagonal tunnel paper，cut 转场选 wipe match iris curtain slant shutter。
+tone 是局部点缀色，选 forest ivory scarlet midnight amber sea，back 是淡底纹，选 burst grid split spotlight wood diagonal tunnel paper，cut 转场选 match（优先） wipe iris curtain slant。
 words 每项为[发声时的镜内进度百分比,原话]。可见时间从 visibleFrom 百分比开始，开头3秒给完整封面，第一镜的重要物体在封面结束时应已摆好，关键动作放在此后，保留后半程变化。
 物件区900×780，中心(450,390)。后画的在上。keys 每项为[镜内时间百分比,中心x,中心y,宽,角度,不透明度百分比]，0至100严格递增，首尾必须有关键帧。单主体宽420至640，并排各宽300至380。按高宽比留足空间，避免物体遮字，信息保持清楚至少1.2秒。
 kind 与高宽比：coin硬币1 cash钞票0.7 chart统计图标0.8 report报告1.2 chip芯片1 server服务器1.08 factory工厂0.8 bank银行0.9 phone手机1.6 cart购物车0.9 house房屋0.94 barrel油桶1.2 ship货船0.78 battery电池0.65 globe地球仪1.15 rocket火箭1.5。
 另可选 stamp印章0.4 tape警戒带0.2 ring圈1 cross叉1 arrow右箭头0.32 lock锁1.16 calendar日历1 magnifier放大镜1 tag纸条0.3 slash斜线1 burst爆炸贴1 bar进度条0.3 trail轨迹线0.4。文字优先用tag、stamp、calendar或burst。物体颜色 color 选 hot gold mint ink paper blue。
 若缺少合适的实物，选 kind=paint 自绘，宽高比1，局部坐标0至100。paint 是数组，例如 [["box","mint",10,22,80,65],["line","ink",10,40,90,40],["circle","gold",50,55,12],["path","hot",10,20,30,2,80,44]]，box 用左上x y 宽 高，circle 用圆心和半径，path 用多边形顶点。
-action 选 hover spin hit cancel(划叉) fall bounce swing fold pulse shake draw drift。when 为动作峰值所在镜内百分比，0至95。
-返回结构示例 {"shots":[{"n":1,"tone":"ivory","back":"paper","cut":"match","flip":false,"emph":"","emphAt":60,"layers":[{"kind":"report","text":"","color":"paper","action":"swing","when":65,"keys":[[0,260,390,360,0,100],[55,450,390,450,5,100],[100,610,400,390,0,100]]}]}]}。
+action 选 hover spin hit cancel(划叉) fall bounce swing fold pulse hold draw drift。when 为动作峰值所在镜内百分比，0至95。
+每镜只让一个主动作带动视线，配角用 hold（仅沿 keys 移动），有字的物体落定后保持角度和大小，读完再退场。跨越半幅至少用0.7秒，转向先减速，不要用左右来回摆动、反复缩放或密集跳帧表示强调。相邻镜头衔接时尽量保持主体位置，用 match 直接切换，场景变化时才使用其他转场。
+返回结构示例 {"shots":[{"n":1,"tone":"ivory","back":"paper","cut":"match","flip":false,"emph":"","emphAt":60,"layers":[{"kind":"report","text":"","color":"paper","action":"hold","when":65,"keys":[[0,260,390,360,0,100],[55,450,390,450,5,100],[100,610,400,390,0,100]]}]}]}。
 """
 
 

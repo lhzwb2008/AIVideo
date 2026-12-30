@@ -27,6 +27,11 @@ import time
 from PIL import Image, ImageDraw
 from playwright.async_api import Error as BrowserError, async_playwright
 
+if __package__:
+    from . import motion
+else:
+    import motion
+
 HERE = Path(__file__).resolve().parent
 SCRIPTS = ("market_art.js", "market.js")
 WIDTH, HEIGHT = 1080, 1920
@@ -306,6 +311,7 @@ async def _encode(pages, audio, temp, seconds, fps):
 async def _run(board, source, output, preview_only, temp, assets, seconds):
     workers = 1 if preview_only else max(1, min(6, int(os.getenv("KINETIC_WORKERS", "2"))))
     scripts = [(HERE / name).read_text(encoding="utf-8-sig") for name in SCRIPTS]
+    motion.prepare(board)
     payload = json.dumps(board, ensure_ascii=False, allow_nan=False)
     async with async_playwright() as playwright:
         browser = await _launch(playwright.chromium)

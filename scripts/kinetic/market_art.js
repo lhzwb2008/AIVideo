@@ -181,7 +181,9 @@
         box(33*k-8, -192, 16, 44, 3, paper, 4);
         if (k) box(33*k-2, -147, 4, 36, 0, accent, 0);
       }
-      oval(0, -191 + 46*((u*3 + side*.25)%1), 6, 6, accent, 2);
+      const phase = (u*2 + side*.25)%1;
+      const glow = Math.sin(Math.PI*phase);
+      oval(0, -191 + 46*phase, 6*glow, 6*glow, accent, 2*glow);
     });
     box(84, 84, 232, 232, 14, color, 6);
     box(107, 107, 186, 186, 9, paper, 5);
@@ -202,8 +204,8 @@
       box(32, y+18, 187, 79, 9, color, 4);
       for (let j = 0; j < 8; j++) box(48+21*j, y+32, 6, 50, 3, dark, 0);
       for (let j = 0; j < 3; j++) {
-        const on = Math.sin(tau*(3*u - j/3 + row/5)) > -.25;
-        oval(260+42*j, y+45, 13, 13, on ? accent : dark, 4);
+        const glow = .5 + .5*Math.sin(tau*(2*u - j/3 + row/5));
+        oval(260+42*j, y+45, 13, 13, blend(dark, accent, glow), 4);
       }
       box(249, y+79, 108, 10, 5, dark, 0);
     }
@@ -213,8 +215,8 @@
   function factory(b) {
     const {u, paper, color, light, dark, accent, paint, line, box, oval} = b;
     for (let k = 0; k < 3; k++) {
-      const t = (u*1.4 + k/3)%1, radius = 9 + 10*t;
-      oval(295-102*t, 68-45*t, 1.3*radius, radius, light, 3);
+      const t = (u*1.4 + k/3)%1, radius = (9 + 10*t)*Math.sin(Math.PI*t);
+      oval(295-102*t, 68-45*t, 1.3*radius, radius, light, Math.min(3,radius));
     }
     paint('M277 228L286 89H339L351 228Z', paper, 6);
     box(278, 70, 69, 25, 4, color, 5);

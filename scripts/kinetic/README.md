@@ -18,3 +18,11 @@
 - `.venv/Scripts/python.exe scripts/check-kiro.py --render` 在独立临时目录用真实 Kiro、配音及日更合成流程验证一条短稿，结束时清理样片。
 - `.venv/Scripts/python.exe scripts/kinetic/run.py --preview` 使用最近一期已合成的 explainer 素材做对照。可加 `--out` 指定独立目录。去掉 `--preview` 生成完整对照视频，`--offline` 仅使用相同输入对应的已有模型缓存。
 - `.venv/Scripts/python.exe scripts/kinetic/status.py` 查看最新生产日志和对应的投稿记录。
+
+## 动画稳定性复查
+
+`motion.py` 在原配音时间轴上把每个物件的关键帧转成可随机读取的运动轨迹。悬浮、平移和摆动按镜内秒数计时。过密的关键帧借用附近的停留时间，连续同向的段落共享速度，停顿与换向时速度归零。旧稿的 `shake` 变成一次柔和强调。模型可选择 `hold`，只走给出的轨迹。封面和口播起点保持不变。
+
+在工程根目录运行 `.venv/Scripts/python.exe scripts/kinetic/stability.py`，用最近一份已有的分镜、封面和音轨重渲染到 `logs/zh/kinetic-proof/stability/`。不会调用模型、修改原片、登记视频或发布。也可在命令后指定某一期的 `kinetic/board.json`。加 `--seconds 12` 只检查前 12 秒，加 `--show` 看分镜缩图。
+
+如果还有原 MP4，程序会对比新旧视频。它逐帧解码，避开封面及切镜，统计插画区域连续三帧中间变化大、前后又很像的位置。正常动作也可能命中，缓慢抖动也可能漏检。根据报告，在同一命令后加 `--watch 6.5` 从第 6.5 秒并排循环播放 3 秒的静音片段，下方显示两排连续六帧，窗口自动关闭。这个参数只查看已有的对照片。
