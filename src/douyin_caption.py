@@ -108,7 +108,7 @@ def _finance_seo_keywords(script: dict | None) -> list[str]:
     公司就被加无关标签。原则：宁少勿多，A股 只给「A股」，公司只给其所属市场。
     """
     subject = _subject_text(script).lower()
-    if not subject:
+    if not subject.strip():
         return []
     keywords: list[str] = []
 
@@ -121,18 +121,20 @@ def _finance_seo_keywords(script: dict | None) -> list[str]:
         add("A股")
         return keywords[:3]
 
-    # 2) 港美股/中概：只认主角文本里出现的公司，给其所属市场
+    # 公司名也可能出现在消费或产品话题里，这种情况下不推断所属市场。
+    if not any(sig.lower() in subject for sig in _FINANCE_SIGNAL):
+        return []
     for aliases, markets in _COMPANY_MARKET.items():
         if any(alias.lower() in subject for alias in aliases):
             for m in markets:
                 add(m)
 
     # 3) 没匹配到公司但主角明显是财报/股市话题：按主角里出现的市场补一个
-    if not keywords and any(sig.lower() in subject for sig in _FINANCE_SIGNAL):
+    if not keywords:
         for mkt in ("美股", "港股", "中概"):
             if mkt in subject:
                 add("中概股" if mkt == "中概" else mkt)
-        if not keywords:
+        if not keywords and any(word in subject for word in ("财报", "年报", "季报", "earnings")):
             add("财报")
     return keywords[:3]
 
@@ -153,11 +155,19 @@ _GENERIC_NOISE_TAGS = frozenset({
 
 
 def _normalize_publish_tags(script: dict | None, *, max_tags: int = 3) -> list[str]:
-    """2–3 个话题：优先内容词，必要时补 A股/股市，不写 AI 等泛标签。"""
+    """最多三个话题。题材有明确市场词时才能补相应市场，消费类不凑数。"""
     kws = _topic_keywords(script)
+    # 模型偶尔会给房贷、婚庆等旧稿带上 A 股标签，栏目本身也可能由错误标签推断。
+    body = (_script_text(script) + " " + str((script or {}).get("cold_open") or "")).lower()
+    equity = any(sig in body for sig in _ASTOCK_SIGNAL + (
+        "股市", "股票", "股价", "股指", "个股", "大盘", "美股", "港股", "中概",
+        "上证", "沪深", "纳指", "标普", "道指", "财报", "市值", "上市公司",
+    ))
     tags: list[str] = []
     for t in kws:
         if not t or t.lower() in _GENERIC_NOISE_TAGS:
+            continue
+        if not equity and t.lower() in {"a股", "股市", "美股", "港股", "中概股", "股票"}:
             continue
         if t not in tags:
             tags.append(t)
@@ -171,7 +181,7 @@ def _normalize_publish_tags(script: dict | None, *, max_tags: int = 3) -> list[s
         if mkt in subject and mkt not in tags:
             tags.append(mkt)
             break
-    if "股市" not in tags and len(tags) < max_tags:
+    if "股市" in subject and "股市" not in tags and len(tags) < max_tags:
         tags.append("股市")
     return tags[:max_tags]
 
@@ -190,10 +200,18 @@ def _topic_keywords(script: dict | None) -> list[str]:
     """本条视频的内容关键词：优先 script.hashtags；旧脚本回退启发式。最多 3 个。"""
     raw = (script or {}).get("hashtags")
     kws: list[str] = []
-    if isinstance(raw, list):
-        for t in raw:
-            _append_unique(kws, str(t or ""), max_len=14)
+    if isinstance(raw, str):
+        raw = [raw]
+    for t in raw if isinstance(raw, list) else []:
+        if isinstance(t, str):
+            for part in re.split(r"[#＃,，、;；]+", _strip_urls(t)):
+                if part.strip().lower() not in _GENERIC_NOISE_TAGS:
+                    _append_unique(kws, part, max_len=14)
     if not kws:  # 兼容旧脚本
+        keyword = (script or {}).get("keyword")
+        if isinstance(keyword, str) and re.fullmatch(r"[\u4e00-\u9fffA-Za-z]{2,14}", keyword):
+            _append_unique(kws, keyword, max_len=14)
+    if not kws:
         kws = _finance_seo_keywords(script)
     return kws[:3]
 
@@ -204,8 +222,8 @@ def build_sau_fields(script: dict | None) -> dict[str, str]:
     内容关键词由选题/脚本生成阶段的大模型按内容写好（script.hashtags），这里不再写死。
     """
     brand = _env("AIVIDEO_BRAND_NAME", "AI财知道").replace(" ", "")
-    keyword = (script or {}).get("keyword", "").strip()
-    raw_title = ((script or {}).get("title") or keyword or "AI财经热点").strip()
+    keyword = str((script or {}).get("keyword") or "").strip()
+    raw_title = str((script or {}).get("title") or "").strip() or keyword or "AI财经热点"
     # 标题默认只用脚本问句（与成片一致）；品牌放简介区即可，标题带品牌易触发平台限流/封禁
     prefix = _env("DOUYIN_TITLE_PREFIX", "0").lower()
     if prefix in ("1", "true", "yes", "on") and brand and brand not in raw_title:
