@@ -82,8 +82,15 @@ def watch(original, replay, seconds):
     from PIL import ImageTk
     import tkinter as tk
 
-    w, h = 270, 480
+    root = tk.Tk()
+    root.withdraw()
+    # The RDP desktop may report logical dimensions at 150% or 200% scaling.
+    # Reserve taskbar and title-bar space before fitting both rows of stills.
+    scale = min(1., (root.winfo_screenwidth()-60)/1500, (root.winfo_screenheight()-175)/870)
+    unit = max(1, int(30*scale))
+    w, h = 9*unit, 16*unit
     size = w*h*3
+
     def clip(path):
         buf = subprocess.check_output([
             film.ffmpeg_executable(), "-nostdin", "-v", "error", "-protocol_whitelist", "file",
@@ -96,7 +103,6 @@ def watch(original, replay, seconds):
     count = min(map(len, versions))
     if count < 6:
         raise ValueError("Need at least six frames from each movie, choose an earlier time")
-    root = tk.Tk()
     root.title(f"Original vs replay | {seconds:.2f}s | 1x | six successive frames below")
     root.bind("<Escape>", lambda _: root.destroy())
     labels = []
@@ -107,11 +113,13 @@ def watch(original, replay, seconds):
         labels.append(label)
     for row, images in enumerate(versions):
         for col in range(6):
-            image = ImageTk.PhotoImage(images[col].crop((10, 125, 260, 320)))
+            image = ImageTk.PhotoImage(images[col].crop((w//27, h*125//480, w-w//27, h*320//480)))
             label = tk.Label(root, image=image)
             label.image = image
             label.grid(row=2+row, column=col)
+    root.deiconify()
     started = time.monotonic()
+
     def tick():
         elapsed = (time.monotonic()-started)*FPS
         for label, images in zip(labels, versions):
@@ -120,7 +128,7 @@ def watch(original, replay, seconds):
         root.after(max(1, round(1000*(1-elapsed%1)/FPS)), tick)
     tick()
     root.update_idletasks()
-    root.geometry(f"+{max(0,(root.winfo_screenwidth()-root.winfo_reqwidth())//2)}+45")
+    root.geometry(f"+{max(0,(root.winfo_screenwidth()-root.winfo_reqwidth())//2)}+20")
     root.after(22000,root.destroy)
     root.mainloop()
 
@@ -144,6 +152,12 @@ def main():
     if args.watch is not None:
         if not out.is_file() or audio.suffix.lower() != ".mp4" or args.watch < 0:
             cli.error("Provide a nonnegative time and render a replay with an MP4 original first")
+        for i, shot in enumerate(board["shots"], 1):
+            if shot["start"] <= args.watch < shot["end"]:
+                print(f"Shot {i}  {shot['start']:.2f}-{shot['end']:.2f}s")
+                for layer in shot["layers"]:
+                    print(layer["kind"], layer["action"], layer["when"], layer["keys"], flush=True)
+                break
         return watch(audio, out, args.watch)
     print("[replay]", folder.name, flush=True)
     film.render(board_path, audio, out, cover=folder / "cover.png", badge=ex / "badge.png",
