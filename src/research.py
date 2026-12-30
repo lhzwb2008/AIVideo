@@ -732,7 +732,7 @@ ARTICLE_END>>>
 - `companies_or_institutions`：所有公司、实验室、机构。
 - `key_terms`：原文出现的术语，每个用一句中文白话解释（≤25 字），适合给小白听。
 - `concrete_scenes`：原文里**具体的场景/事件画面**（"X 在 Y 时做了 Z"格式），3-8 条，越具体越好。
-- `everyday_analogies`：针对文中最难懂的概念/数字/逻辑，提出 2-3 个**生活化类比或例子**（用买菜、点外卖、租房、打车、开奶茶店、追剧等普通人熟悉的事来打比方），格式「X 就好比 Y」，帮零基础观众秒懂。可基于常识合理类比，但不得歪曲原文事实。
+- `everyday_analogies`：仅提取原文里确实有助于解释概念的类比，没有就给空数组。
 - `actual_opening`：原文真实的开头第一段中文转写（≤80 字，原汁原味，不要总结）。
 - `actual_ending`：原文真实的最后一段或结论句中文转写（≤120 字）。
 - `narrative_beats`：作者真实的叙事节奏（5-10 拍：「先...，然后...，转折是...，最后...」），每拍一句。
@@ -873,14 +873,14 @@ def deep_read_article(
 - `companies_or_institutions`：所有公司、实验室、机构。
 - `key_terms`：原文出现的术语，每个用一句中文白话解释（≤25 字），适合给小白听。
 - `concrete_scenes`：原文里**具体的场景/事件画面**（"X 在 Y 时做了 Z"格式），3-8 条，越具体越好。
-- `everyday_analogies`：针对文中最难懂的概念/数字/逻辑，提出 2-3 个**生活化类比或例子**（用买菜、点外卖、租房、打车、开奶茶店、追剧等普通人熟悉的事来打比方），格式「X 就好比 Y」，帮零基础观众秒懂。可基于常识合理类比，但不得歪曲原文事实。
+- `everyday_analogies`：仅提取原文里确实有助于解释概念的类比，没有就给空数组。
 - `actual_opening`：原文真实的开头第一段中文转写（≤80 字，原汁原味，不要总结）。
 - `actual_ending`：原文真实的最后一段或结论句中文转写（≤120 字）。
 - `narrative_beats`：作者真实的叙事节奏（5-10 拍：「先...，然后...，转折是...，最后...」），每拍一句。
 - `author_stance`：作者**自己的态度/立场**一句话（不是他描述别人的观点，是他自己怎么想）。
 - `omit_in_video`：你建议改编短视频时**砍掉不讲**的内容（哪些段落对普通观众没意义），3-5 条。
-- `wallet_math`：把文中最关键的那个差距换算成**一个普通人的账**，写清依据，例如「按100万房贷、30年算，利率差0.8个点，每月多还约447元，30年约16万」。只用原文数字和常识做换算，算法要对；原文数字不够算就输出空字符串。
-- `open_candidates`：3 条候选主播开场白（每条 14-44 字，一听就知道聊哪件事）：一条主播转述式（「听说……」），一条直接替观众抛问题式（可连问两句，犀利、像普通人脱口而出），一条个人账式；必须基于原文事实，路人没听过背景也能立刻懂。
+- `wallet_math`：仅当原文涉及个人开支且数据齐全才换算，写清单位、条件和算法。产业、公司新闻不要折算成个人账，给空字符串。
+- `open_candidates`：从材料中找一两句能点明具体主角和变化的短开场，每句 12-20 字。只提有证据回答的问题，不虚构冲突。
 
 只输出一个 JSON 对象，键名严格按上面列。"""
     print(f"  🤖 {text_model()} 抽取深读细节…")
@@ -924,14 +924,14 @@ SELF_AUTHOR_USER = """【话题】{title_hint}
 - `companies_or_institutions`：相关公司/机构（可空）。
 - `key_terms`：话题涉及的术语，每个一句中文白话解释（≤25 字）。
 - `concrete_scenes`：能帮助理解的具体例子/场景 3-6 条，越具体越好。
-- `everyday_analogies`：针对话题里最难懂的概念，提出 2-3 个**生活化类比或例子**（用买菜、点外卖、租房、打车、开奶茶店、追剧等普通人熟悉的事打比方），格式「X 就好比 Y」，帮零基础观众秒懂。
+- `everyday_analogies`：只在类比能准确解释概念时填写，否则给空数组。
 - `actual_opening`：一个能抓住普通观众的开场（≤80 字）。
 - `actual_ending`：一个收尾/启示句（≤120 字）。
 - `narrative_beats`：科普讲解的节奏 5-8 拍（「先…然后…最后…」）。
 - `author_stance`：本栏目对这个话题的一句话判断/态度。
 - `omit_in_video`：建议不展开讲的内容 2-4 条。
-- `wallet_math`：把话题里最关键的差距换算成一个普通人的账（写清依据，如本金、年限、利率），算法要对；算不出就输出空字符串。
-- `open_candidates`：3 条候选主播开场白（每条 14-44 字）：一条主播转述式（「听说……」），一条直接替观众抛问题式，一条个人账式，都要一听就知道聊哪件事。
+- `wallet_math`：仅在话题与个人开支直接相关且有依据时换算，写清单位和算法，否则给空字符串。
+- `open_candidates`：从材料中找一两句能点明具体主角和变化的短开场，每句 12-20 字。只提有证据回答的问题，不虚构冲突。
 """
 
 
@@ -998,26 +998,26 @@ def max_slides() -> int:
 
 ADAPT_SCRIPT_PROMPT = """你是抖音栏目「AI财知道 · 每天一个 AI 财经为什么」的短视频编剧。
 
-任务：把用户给出的文章细节，写成一期两分钟左右的财经口播节目。只讲文章里有依据的事实，不虚构。略长过两分钟也可以，不要为了压时长把观点和结尾砍掉。
+任务：把用户给出的文章细节改编成短视频口播。只讲有依据的事实，不虚构。若指定收盘概述，标题、开场和四页结构以收评专用要求为准。
 
-**你是一个有态度、有梗、懂行的财经主播，不是新闻播报员，也不是写摘要的。** 同一件事，平庸的稿子是「发生了什么、为什么、有什么影响」挨个念一遍；好主播会挑出这件事里最扎心的那个问题，亮出自己的观点，用故事、比喻和算账把观点讲透，让人听得会心一笑、听完还能把结论复述给别人。
+用日常口语把一件事讲透，让观众能带着依据把结论讲给另一个人听。用事件中的具体动作说明关系，区分已知事实、可能原因和仍未证实的推断。
 
 输出必须是单个 JSON 对象，且只需要这些字段：
 {
-  "title": "6-18字中文问句标题",
+  "title": "常规稿为6-18字中文问句，收评用陈述句，已指定固定标题时照抄",
   "keyword": "2-8字关键词",
   "open_mode": "news|question",
   "cold_open": "12-60字开场白：口播稿最开头的一两句，点出话题、抛出问题",
   "hook_line": "4-12字封面大字：开场白里的原话片段",
   "hook_type": "wallet|result|myth_bust|conflict",
   "question": "开场白抛出的核心问题",
-  "answer": "8-40字：结尾对 question 的正面回答，一字不差地出现在最后两页 narration 里",
+  "answer": "常规稿为末页 narration 的完整最后一句，约12-36字，逐字一致",
   "theme_cluster": "optical_module|ai_chip|ev_auto|macro_rates|consumer_platform|general",
   "angle": "10-24字本篇唯一角度",
   "hashtags": ["2-3个内容相关话题词，如板块/公司/事件名，可加A股或股市；禁止写AI、财经、复盘、收盘等泛标签"],
   "slides": [
     {
-      "headline": "4-14字上屏小标题（不念）",
+      "headline": "上屏小标题（不念），首页6-14字，其余4-14字",
       "narration": "这一页要念的口播，长短由你定",
       "image_prompt": "English diagram prompt",
       "on_image_text": ["中文标签1", "中文标签2", "中文标签3"]
@@ -1026,30 +1026,23 @@ ADAPT_SCRIPT_PROMPT = """你是抖音栏目「AI财知道 · 每天一个 AI 财
 }
 
 【方向】：
-这期只讲 A 股的一件新闻。先把事情说清楚，再给一句评论。评论只谈生意和行情。
+常规新闻只讲一件 A 股新闻，只谈生意和行情。
 不评价政策对错，不写政治、社会热点和国际关系，不用煽动、对立、绝对化的说法。不写海外市场。
-事实只留这个观点用得上的。怎么组织、每页多长，由你决定。
+事实只留这个观点用得上的。保留必要的时间、单位、比较基准和限制条件。
 口播像栏目自己在讲，不说「文章认为」「作者指出」。句子用句号收住。
 
 【怎么填 JSON】：先把整期口播写成连续的一段，再按意思切开。
-- cold_open：开头一两句，让人听出在讲哪件事。禁止「大家好」「今天聊聊」。
+- cold_open：一句话点题，禁用「大家好」「今天聊聊」「听说」「你敢信吗」等铺垫。
 - slides：后面的口播按意思分页。headline 是上屏小标题，不会念出来。
-- question / answer：这期要回答的问题和你的回答，写进对应字段即可。
+- question / answer：与标题问同一件事，answer 是能独立复述的明确回答，原样写在末页口播最后。
 - hook_line：从开场白里摘一句短的，做封面大字。
 
 规则：
 - hashtags：写 **2-3 个**与本条内容直接相关的话题词（板块名、公司名、事件名等大家会搜的词）。
   - 可按需加 1 个市场词（A股 / 美股 / 港股 / 股市），**不要写 AI、财经、复盘、收盘、行情、投资 等泛标签**，也不要写账号品牌名（如「AI财知道」）；**公司名可以且推荐写**。
   - 例：讲 A股 电力股 → ["A股","电力股"]；讲英伟达财报 → ["英伟达","美股"]；讲海力士 → ["海力士","存储芯片"]；收盘概述 → ["A股","收评"]。
-- 按意思分页，每页长短由你定。
-- 最后一句金句说完就收住，不要再写收藏、关注，也不要写「对照看盘」。片尾会单独说「有用就收藏」。
-- title 必须是问句（6-18 字优先，最多 24 字），**封面点击率优先**：
-  - 首选：「X 为什么突然…」「…怎么把…砸崩/带火」「…意味着什么」「…跟你有啥关系」「…能救/拖垮…吗」
-  - 尽量带可感知钩子（具体物、大数字、逆势/午后/被抢购等反常）
-  - **本篇若有明确主角公司，标题必须点出其中文名**（如「海力士」「英伟达」「中芯国际」），不要用模糊板块名顶替（禁止把「海力士利润暴涨」写成只剩「利润暴涨557%为啥股价崩了」而完全不提公司）。公司名 ≠ 荐股，点名公司有利于搜索与点击。
-  - 好例：「海力士利润暴涨557%为啥股价崩了」「英伟达财报到底好不好」「中芯国际为什么突然被盯上」
-  - **不要**用「什么是 X」「X 是什么」「X 怎么算」当主标题（太像教材，播放差）
-  - 可用：「X 为什么火了」「X 财报到底好不好」「X 为什么大涨/大跌」
+- 最后一句讲清结论就结束。不要索要点赞、收藏、关注、评论或转发，也不要写「对照看盘」。
+- 常规稿标题用 6-18 字的具体问句，最多 24 字。若有明确主角公司，点出公司中文名。只问素材能回答的问题，禁止虚构悬念、夸大因果，避免泛问「意味着什么」「跟你有啥关系」「什么是 X」。
 - 不要输出 source、article、layout、lead_in、chapter_title、concept；这些由程序自动补。
 - narration 用朋友聊天式中文，避免新闻腔；不要念出“AI财知道”。
 - 口播要像栏目自己的财经解读：把文章、作者、机构观点只当作内部依据，不要主动说「文章认为」「作者指出」「文中提到」「某某的观点」。
@@ -1136,6 +1129,22 @@ def _chapter_from_headline(headline: str, fallback: str) -> str:
     return _trim_to(fallback, 6)
 
 
+def _verbatim_hook(hook: str, opening: str) -> str:
+    """Recover a dropped word from the spoken line. Ambiguity goes to normal validation."""
+    if not 4 <= len(hook) < 12 or _bare(hook) in _bare(opening):
+        return hook
+    # A single omitted Chinese word, bounded by literal text on both sides.
+    # Never substitute a number, join clauses or remove text from narration.
+    candidates = set()
+    for i in range(2, len(hook) - 1):
+        gap = min(4, 12 - len(hook))
+        pattern = re.escape(hook[:i]) + rf"[\u4e00-\u9fff]{{1,{gap}}}" + re.escape(hook[i:])
+        for match in re.finditer(pattern, opening):
+            if not re.search(r"[不没无未非别]$", opening[:match.start()]):
+                candidates.add(match.group())
+    return candidates.pop() if len(candidates) == 1 else hook
+
+
 def soft_sanitize_script(data: dict) -> dict:
     """把模型的简单 JSON 规范化为合成管线需要的完整 schema。"""
     if not isinstance(data, dict):
@@ -1163,7 +1172,7 @@ def soft_sanitize_script(data: dict) -> dict:
     if edu:
         hook_line = _edu_soft_replace(hook_line)
     if hook_line:
-        data["hook_line"] = hook_line
+        data["hook_line"] = _verbatim_hook(hook_line, data.get("cold_open") or "")
     if data.get("hook_type") not in _HOOK_TYPES:
         data.pop("hook_type", None)
     if data.get("open_mode") not in _OPEN_MODES:
@@ -1297,7 +1306,7 @@ def douyin_pre_publish_scan(script: dict) -> tuple[list[str], list[str]]:
     if slides and isinstance(slides[-1], dict):
         last_n = str(slides[-1].get("narration") or "")
         if "对照看盘" in last_n:
-            warnings.append("最后一页含「对照看盘」，片尾只说「有用就收藏」")
+            warnings.append("最后一页含「对照看盘」，请用有依据的结论收尾")
 
     for label, txt in _script_all_publish_texts(script):
         if not txt.strip():
@@ -1459,11 +1468,12 @@ _DOUYIN_SENSITIVE_BLOCK = (
 _COVER_WEAK_HOOK = re.compile(
     r"^(今天|咱们|我们|接下来|首先|这一期|这期|大家好|本期|来聊|来说说|讲一下|说说)"
 )
-# 冷开场须带生活化入口（路人 3 秒能建立关联）
-_COLD_OPEN_LIFE = re.compile(
+# 术语旁要有能听懂的具体变化，产业新闻不必硬拐到观众的钱包上。
+_COLD_OPEN_PLAIN = re.compile(
     r"你|大家|普通人|手机|电脑|家电|奶茶|外卖|买菜|超市|房租|工资|涨价|便宜了|贵了|"
     r"没想到|其实|就像|好比|家里|日常|生活|用电|充电|追剧|刷视频|工资条|账单|"
-    r"账户|钱包|手里|股民|攒钱|满屏|钱去哪|亏|赚"
+    r"账户|钱包|手里|股民|攒钱|满屏|钱去哪|亏|赚|"
+    r"缺货|断货|交货|交不出|赶工|排队|降价|涨了|跌了|卖不动|卖光|供不应求|订单[多少增减涨降翻]|成本[升降涨跌]"
 )
 def _names_topic(text: str, data: dict) -> bool:
     """点题句里要出现关键词，或与标题共享一段 3 字以上的主角/事件名。"""
@@ -1552,7 +1562,7 @@ def validate_article_script(data: dict, article: dict) -> dict:
             raise ValueError(
                 f"cold_open 必须点出本期话题（关键词「{data.get('keyword', '')}」或标题里的主角）: {cold_open!r}"
             )
-        if _COLD_OPEN_JARGON_ONLY.search(cold_open) and not _COLD_OPEN_LIFE.search(cold_open):
+        if _COLD_OPEN_JARGON_ONLY.search(cold_open) and not _COLD_OPEN_PLAIN.search(cold_open):
             raise ValueError(f"cold_open 勿以纯财经术语开场，请改成大白话: {cold_open!r}")
         if data.get("open_mode") not in _OPEN_MODES:
             raise ValueError("open_mode 须为 news（主播转述）或 question（直接抛问题）")
@@ -1722,13 +1732,12 @@ ADAPT_FIX_PROMPT = """你上一轮输出的 JSON 脚本未通过校验。请重�
 {errors}
 
 仍按之前要求：
-- slides 5-8 页；第 1 页 layout=cover（含 subtitle），其余 layout=body（含 lead_in）
-- 每页有 chapter_title / concept / headline / narration / image_prompt / on_image_text
+- 沿用本篇原定页数要求。每页只填 headline / narration / image_prompt / on_image_text，首页 headline 至少 6 字
 - 必须忠实于已选定文章原文（URL: {url}），不虚构事实
 - 口播必须像「AI财知道」自己的财经解读，不要说「文章认为」「作者指出」「文中提到」「某某的观点」；来源只作内部依据。
 - 只把一个观点讲清楚，不要为了凑结构把稿子改回去。口播不说「文章认为」「作者指出」。
 - cold_open 让人听出在讲哪件事；hook_line 从开场白里摘一句短的封面字。
-- 最后不要写收藏或「对照看盘」。
+- 保持开头简短、回应标题、尽早给证据。收盘概述沿用专用分工。末句需能独立复述，禁止求赞或引导互动。
 - 【合规红线】：标题/口播/上屏文字/hashtags 都严禁出现任何股票代码（A股6位、港股带.HK、美股字母代码等），也严禁荐股、喊单、目标价、买卖点、仓位建议、「稳赚/必涨/翻倍/收益率/内幕/买入/卖出」等字眼，只做客观信息梳理与原理解释。
 """
 
@@ -1738,15 +1747,14 @@ ADAPT_FIX_PROMPT_EDU = """你上一轮输出的 JSON 脚本未通过校验。请
 {errors}
 
 仍按之前要求：
-- slides 5-8 页；不要输出 source / article / layout / lead_in / chapter_title / concept
+- 沿用本篇原定页数要求。不要输出 source / article / layout / lead_in / chapter_title / concept
 - 本篇是**财经概念科普**，只解释原理与公式，不给买卖建议
 - 不要输出 source 字段；无外部链接
 - 讲解指标时可用「回报率、波动、回撤、性价比」等教学用语；严禁「稳赚、包赚、必涨、跟我买、带你赚、荐股、喊单、内幕」
 - title 保持故事/后果问句，禁止改成「X是什么/怎么算」
-- cold_open 12-60 字主播开场白（open_mode=news 主播转述 / question 直接抛问题），直接说清讲哪个概念、跟你有啥关系；第 1 页 narration 不重复开场白，每页 40-180 字，合计尽量不超过 1000 字
+- cold_open 尽量 12-20 字；第 1 页 narration 开始回答标题，不重复开场白
 - hook_line 4-12 字封面大字，必须是开场白里的原话片段；同时输出 hook_type
-- 必须输出 question 和 answer（8-40 字明确回答），最后两页 narration 要一字不差地包含 answer
-- 最后一页不要写收藏或「对照看盘」，片尾会说「有用就收藏」
+- 必须输出 question 和 answer，answer 与末页 narration 的完整最后一句逐字一致，不求互动
 """
 
 
@@ -1761,7 +1769,7 @@ def _edu_explain_adapt_block(article: dict) -> str:
         "禁用「稳赚、包赚、必涨、必跌、跟我买、带你赚、荐股、喊单、内幕、保证收益」\n"
         "- title：**优先沿用 metadata 标题**（已是故事/后果问句）；若需润色，保持反差/体感钩子，"
         "**禁止**改成「X是什么」「X怎么算」；hashtags 写 2-3 个概念相关词，不要 AI/财经/投资 等泛标签\n"
-        "- 口播像跟朋友唠嗑讲透一个误会，多生活类比（买菜、点外卖、过山车），禁止「文章认为/作者指出」\n\n"
+        "- 用通俗口语讲透一个误会，仅在确实有助理解时举例，禁止「文章认为/作者指出」\n\n"
     )
 
 
@@ -1769,6 +1777,26 @@ def _adapt_fix_prompt(article: dict, *, errors: str) -> str:
     if _is_edu_explain(article):
         return ADAPT_FIX_PROMPT_EDU.format(errors=errors)
     return ADAPT_FIX_PROMPT.format(errors=errors, url=article.get("url", ""))
+
+
+def _spoken_story_block(article: dict) -> str:
+    if _is_daily_recap(article):
+        return "按上面的四页收评结构完整报数，以客观观察收尾，不引导互动。"
+    return (
+        "【口播节奏】\n"
+        f"- 常规稿按中文配音约 70–95 秒写，cold_open 加全部 narration 约 330–420 字，按意思分 3–{max_slides()} 页。"
+        "无需凑字数。复杂题可更长，保留证据、必要条件和完整结论，不能截断。\n"
+        "- 前 3 秒让人听到具体主角和反常变化或疑问。cold_open 尽量 12–20 字，开口点题，不连问、不复读标题。"
+        "假设案例第一次报数前就说清是假设。hook_line 必须逐字复制开场白里连续的 4–12 字。\n"
+        "- 约第 5 秒就开始回答标题。第 1 页 narration 第一句直接接上：问谁就点名相关方，问原因就先讲机制，"
+        "问多少就给有口径的数。证据不足要直说能确认到哪一步，不猜人名或因果。\n"
+        "- 前 15 秒给出第一条能核实的证据，优先用原文的动作、对比或有时间和单位的数据。"
+        "同一变化只讲一次，别把起止价、差额、涨幅、倍数轮流换算。不得混淆报价和成交、同比和环比。\n"
+        "- 后面每段给出新信息，顺序随题材安排。术语用半句话讲清，删掉空泛过渡。"
+        "仅在涉及个人成本且数据足够时核算个人账，不强套钱包类比。\n"
+        "- 最后一句约 12–36 字，用具体主语、依据和关键限定条件回答标题，让人单独转述也准确。"
+        "不重复前面的原句，不用泛化金句，不求赞、不引导评论。answer 逐字照抄末页 narration 的这句完整原话。"
+    )
 
 
 def _build_adapt_user_message(article: dict, details: dict) -> str:
@@ -1784,7 +1812,7 @@ def _build_adapt_user_message(article: dict, details: dict) -> str:
         f"- 核心论点: {article.get('thesis', '')}"
     )
     details_block = (
-        "【原文深读细节（由 Cursor 联网读完原文后整理，全部基于原文，不准再编）】\n"
+        "【原文深读细节（以原文中的事实和数据为准，候选开场和类比只作参考）】\n"
         + json.dumps(details, ensure_ascii=False, indent=2)
     )
     topic_block = _topic_plan_block(article)
@@ -1822,12 +1850,7 @@ def _build_adapt_user_message(article: dict, details: dict) -> str:
         "不要输出 source、article、layout、lead_in、chapter_title、concept。"
         "写法上要直接给出本栏目的判断和解释，禁止在口播里说「文章认为」「作者指出」「文中提到」「某某的观点」；"
         "来源信息只用于事实依据，不对观众显性提及。\n"
-        "面向零基础观众，写成一期有问题、有观点、有结论的主播节目，两分钟左右、合计尽量不超过 1000 字，略长也可以：先想清楚这期最扎心的那个问题和你的观点，"
-        "结构按这个话题最好讲的方式自己定；素材里的人物、现场、原话（concrete_scenes / people / all_quotes）优先用上；"
-        "专业术语用 key_terms 半句话带过；比喻和梗要接地气、为观点服务；"
-        "可参考 open_candidates 写开场白，但要更像人说话；关键差距算成普通人的个人账（可用 wallet_math，先核对算法）；"
-        "answer 必须原样出现在最后两页；第 1 页 narration 不要重复开场白；"
-        "结尾不要喊收藏，也不要写「对照看盘」，片尾会说「有用就收藏」。\n\n"
+        f"{_spoken_story_block(article)}\n\n"
         "请输出严格 JSON 对象（不要 markdown，不要解释）。"
     )
 

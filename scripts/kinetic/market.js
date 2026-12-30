@@ -253,6 +253,54 @@ function lettering(i,t){
  }
  word(board.disclaimer||board.tagline||'',450,1465,24,746,'#665F51')
 }
+// Prefer complete clauses. Balance longer lines and keep quantities with their units.
+const noteCache=new Map();
+function noteLines(text,size){
+ const key=size+':'+text;
+ if(noteCache.has(key))return noteCache.get(key);
+ c.font='400 '+size+'px '+font;
+ const width=s=>c.measureText(s).width;
+ const clauses=text.match(/[^，。！？、；：,!?]+[，。！？、；：,!?]*/g)||[text];
+ const tidy=clauses.join('')===text && clauses.length<=4 && clauses.every(v=>width(v)>=size*2.5 && width(v)<694);
+ const words=Array.from(new Intl.Segmenter('zh',{granularity:'word'}).segment(text),x=>x.segment);
+ const rows=[];
+ if(width(text)<=655)rows.push(text);
+ else if(tidy)rows.push(...clauses);
+ else {
+  let line='',left=width(text);
+  for(const token of words){
+   const target=left/Math.max(1,Math.ceil(left/610));
+   const joined=width(line+token),next=width(token);
+   if(line && joined>target+next/2 && !/^[，。！？、；：,.!?%％”）]/.test(token)
+      && !(/\d$/.test(line)&&/^(万|亿|元|克|分|秒|倍|年|月|日|个|场|次)/.test(token))){
+    rows.push(line);left-=width(line);line=''
+   }
+   line+=token
+  }
+  if(line)rows.push(line)
+ }
+ noteCache.set(key,rows);
+ return rows
+}
+function closingNote(t,card){
+ ground({back:'paper'},770,0,0);
+ if(window.badgeImage)c.drawImage(window.badgeImage,0,0,900,400/1.2);
+ else word(board.brand,176,146,36,225,deep);
+ const topic=noteLines(board.title||board.brand||'',46);
+ const lines=noteLines(card.text,66);
+ const step=Math.min(103,485/lines.length);
+ // Fix all text positions before revealing the marker. The last frame can stand alone.
+ box(72,291,713,849,ink,ink,5,16);box(63,281,713,849,paper,ink,5,16);
+ box(324,254,181,56,hi,ink,3,6);
+ const n=Math.min(62,161/topic.length);
+ topic.forEach((v,j)=>word(v,420,438+n*(j-(topic.length-1)/2),Math.min(48,n*.78),636,deep,deep,1.2));
+ line(110,554,721,554,deep,3);
+ const y=814-step*(lines.length-1)/2;
+ const x=sm(0,.54,t-card.at);
+ box(114,y+step*(lines.length-1)-8,608*x,43,hi);
+ lines.forEach((v,j)=>word(v,420,y+j*step,Math.min(66,step*.79),629,ink,ink,1.7));
+ word(board.disclaimer||board.tagline||'',420,1370,27,710,'#665F51')
+}
 window.paintFrame=t=>{
  // The publisher submits only the MP4. No subtitle, flash, fade or model layer
  // may obscure the complete title from the very first frame.
@@ -263,7 +311,10 @@ window.paintFrame=t=>{
  }
  let i=shots.findIndex(s=>s.end>t);if(i<0)i=shots.length-1;
  let s=shots[i],left=s.end-t,cut=s.cut;
- c.setTransform(1.2,0,0,1.2,0,0);c.lineCap=c.lineJoin='round';scene(i,t);
+ c.setTransform(1.2,0,0,1.2,0,0);c.lineCap=c.lineJoin='round';
+ if(board.closing && t>=board.closing.at){closingNote(t,board.closing);return}
+ scene(i,t);
+ if(board.closing && s.end>=board.closing.at)cut='match';
  if(i+1<shots.length&&left<.34&&cut!=='match'){
   const p=sm(.34,0,left);
   c.save();c.beginPath();

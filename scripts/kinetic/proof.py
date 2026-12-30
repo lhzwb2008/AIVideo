@@ -35,7 +35,7 @@ PLAN = dict(cover=dict(lines=["一块芯片", "怎么跑起来？"], tags=["算�
 
 def silence(texts, folder, directions):
     paths = []
-    for i, length in enumerate((5, 5, 1)):
+    for i, length in enumerate((5, 5, 1)[:len(texts)]):
         path = folder / f"silence{i}.wav"
         with wave.open(str(path), "wb") as wav:
             wav.setparams((1, 2, 24000, 0, "NONE", ""))
@@ -47,8 +47,10 @@ def silence(texts, folder, directions):
 def fixture(out, name, prompt, tokens, *, offline):
     """Use only in the explicitly offline test, never as a service fallback."""
     if name == "outline":
-        rows = [dict(n=i+1, head=head, concept="") for i, head in
-                enumerate(("先看一块芯片", "芯片负责计算", "片尾"))]
+        heads = ["先看一块芯片", "芯片负责计算"]
+        if not ec._flag("AIVIDEO_SPOKEN_ENDING"):
+            heads.append("片尾")
+        rows = [dict(n=i+1, head=head, concept="") for i, head in enumerate(heads)]
     else:
         i = int(name.split("-")[1])
         kind = ("chip", "server", "report")[i-1]

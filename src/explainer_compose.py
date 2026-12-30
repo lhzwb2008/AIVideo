@@ -55,7 +55,7 @@ def _workers() -> int:
 def _plan(data: dict, script: dict, work: Path, *, replan: bool) -> dict:
     key = hashlib.sha1(
         json.dumps(
-            ["v8", planner_model(), art_enabled(), script.get("title"), script.get("hook_line"), script.get("cold_open"),
+            ["v9", planner_model(), art_enabled(), script.get("title"), script.get("hook_line"), script.get("cold_open"),
              [s.get("narration") for s in script.get("slides") or []]],
             ensure_ascii=False,
         ).encode("utf-8")
@@ -117,11 +117,12 @@ def _has_audio(path: Path) -> bool:
 def _voice_dirs(texts: list[str], plan: dict) -> list[dict]:
     """导演给的配音语气：[开场白, 第1页, …, 片尾]；marks 的分句编号换成原文分句。"""
     out = [{"tone": plan["cover"].get("tone", "")}]
-    for text, vis in zip(texts[1:-1], plan["slides"]):
+    for text, vis in zip(texts[1:], plan["slides"]):
         ph = _phrases(text)
         marks = [(ph[m["cue"]], m["tag"]) for m in vis.get("marks") or [] if m["cue"] < len(ph)]
         out.append({"tone": vis.get("tone", ""), "marks": marks})
-    out.append({"tone": "轻松收尾，真诚地提醒一句"})
+    if len(texts) > len(out):
+        out.append({"tone": "轻松收尾，真诚地提醒一句"})
     return out
 
 
@@ -259,7 +260,12 @@ def _prepare(script_file: Path, *, replan: bool = False):
     variants = vc.OUTRO_NARRATION_VARIANTS or [vc.OUTRO_NARRATION]
     outro_text = variants[seed[0] % len(variants)]
     hook = plan.get("hook") if hook_first_enabled() else None
-    texts = [cold] + [str(s.get("narration") or "") for s in slides] + [outro_text]
+    # In the daily animation the final sentence already carries the payoff.
+    # Keep the old HTML path and its optional branded voice intact.
+    editorial = _flag("AIVIDEO_KINETIC") and _flag("AIVIDEO_SPOKEN_ENDING")
+    texts = [cold] + [str(s.get("narration") or "") for s in slides]
+    if not editorial:
+        texts.append(outro_text)
     _log("[explainer] 配音")
     audios = _narrate(texts, ex, _voice_dirs(texts, plan))
     arts = _arts(script, script_file, plan)
@@ -285,7 +291,7 @@ def _prepare(script_file: Path, *, replan: bool = False):
         cover_end = hold + adur + 0.35
         cover.update(hook={"text": hook["text"], "cue": 0}, cues=[round(hold + spans[k][0], 3)])
     else:
-        cover_end = max(lo, hold + 0.6, min(hi, adur + 0.25))
+        cover_end = max(lo, hold + 0.6, adur + 0.25 if editorial else min(hi, adur + 0.25))
         ph = _phrases(cold)
         subs += _subs(ph, vc.allocate_phrase_times(ph, adur), 0.0, floor=hold)
         voices.append((audios[0], 0.0))
@@ -314,10 +320,14 @@ def _prepare(script_file: Path, *, replan: bool = False):
         voices.append((audios[i], audio_at))
         t = pages[-1]["end"]
 
-    odur = _duration(audios[-1])
-    recap_need = 1.6 + 0.4 * len(plan.get("recap") or [])
-    pages.append({"type": "end", "energy": 4, "start": round(t, 3), "end": round(t + max(2.0, odur + 0.6, recap_need + 1.4), 3)})
-    voices.append((audios[-1], t + 0.15))
+    if editorial:
+        # Let the spoken ending settle. The director merges this short hold into the final shot.
+        pages.append({"type": "end", "energy": 2, "start": round(t, 3), "end": round(t + .75, 3)})
+    else:
+        odur = _duration(audios[-1])
+        recap_need = 1.6 + 0.4 * len(plan.get("recap") or [])
+        pages.append({"type": "end", "energy": 4, "start": round(t, 3), "end": round(t + max(2.0, odur + 0.6, recap_need + 1.4), 3)})
+        voices.append((audios[-1], t + 0.15))
     total = pages[-1]["end"]
     _log(f"[explainer] 总时长 {total:.1f}s，{len(pages)} 页")
 
@@ -334,8 +344,9 @@ def _prepare(script_file: Path, *, replan: bool = False):
         "kicker": " · ".join(x for x in (categories.label_of(category), date) if x),
         "brand": vc.BRAND_NAME,
         "tagline": vc.BRAND_TAGLINE,
-        "outro_headline": vc.OUTRO_HEADLINE,
-        "outro_subline": vc.OUTRO_SUBLINE,
+        "outro_headline": "" if editorial else vc.OUTRO_HEADLINE,
+        "outro_subline": "" if editorial else vc.OUTRO_SUBLINE,
+        "closing_narration": texts[-1] if editorial else "",
         "disclaimer": DISCLAIMER,
         "recap": plan.get("recap") or [],
         "mood": plan.get("mood") or "hype",

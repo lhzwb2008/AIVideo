@@ -79,6 +79,11 @@ def plan_daily(folder: Path, *, offline: bool = False) -> Path:
     print(f"[kinetic] 编排 {len(data['cues'])} 段字幕，{data['total']:.1f}s", flush=True)
     board = director.design(data, work, offline=offline)
     events = motion_events(board["shots"], visible_from=board["coverSeconds"])
+    if data.get("closing"):
+        board["closing"] = data["closing"]
+        # Do not play impacts or cuts whose illustrations are hidden behind the note.
+        events = [event for event in events if event["t"] < board["closing"]["at"]]
+        director.dump(work / "board.json", board)
     director.dump(work / "events.json", events)
     models = sorted({board["model"], *(shot["model"] for shot in board["shots"])})
     print(f"[kinetic] {len(board['shots'])} 镜，{len(events)} 个动作音效点，模型 {', '.join(models)}", flush=True)

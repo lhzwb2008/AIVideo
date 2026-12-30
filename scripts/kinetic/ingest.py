@@ -104,6 +104,31 @@ def read_payload(page: Path) -> dict:
     return data
 
 
+def closing_note(narration: str, cues: list[dict], total: float) -> dict | None:
+    """Only promote a complete, timed final sentence. Never shorten a claim to fit."""
+    text = re.split(r"(?<=[。！？!?])", narration.strip().rstrip("。！？!?"))[-1].strip()
+    if not 10 <= len(text) <= 42 or narration.rstrip().endswith(("?", "？")):
+        return None
+    if re.search(r"点赞|评论区|关注我|转发|收藏|下期见|下条见|明天见|https?://", text):
+        return None
+
+    def bare(s):
+        return re.sub(r"[\s，。！？、；：,;!?]", "", s)
+
+    # The captioner may wrap a number or split a sentence across several cues.
+    target = bare(text)
+    acc = ""
+    for cue in reversed(cues):
+        acc = bare(cue["text"]) + acc
+        if acc == target:
+            if cue["at"] >= 5 and 3 <= total - cue["at"] <= 9:
+                return {"at": cue["at"], "text": text}
+            break
+        if not target.endswith(acc):
+            break
+    return None
+
+
 def load_source(path: Path | None = None, *, root: Path | None = None) -> tuple[dict, Path]:
     """Read an explainer folder, its HTML file, or the project's last explainer run."""
     root = Path(root).resolve() if root else Path(__file__).resolve().parents[2]
@@ -141,4 +166,7 @@ def load_source(path: Path | None = None, *, root: Path | None = None) -> tuple[
     ], total, hold)
     meta.update(title=title, total=total, hold=hold, chapters=chapters, cues=cues,
                 recap=data.get("recap") or [], palette=data.get("palette") or {})
+    note = closing_note(_text(data.get("closing_narration")), cues, total)
+    if note:
+        meta["closing"] = note
     return meta, _media(root, page.parent, row)

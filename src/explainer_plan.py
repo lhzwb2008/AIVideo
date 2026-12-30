@@ -49,6 +49,7 @@ _PROMPT = """把下面这条{domain}的每一页口播，配成「动态 PPT」�
 5. {rule_safe}
 
 封面：cover{{lines[2-3 行，每行≤8字，连起来表达标题意思], tags[2-3 个≤6字的话题词], stamp(≤4字)}}
+第一行先给具体主角，第二行落到有依据的变化或反差，价格保留时间、单位和口径。标题要在首帧读懂，单独看也准确。保留否定、条件和疑问，数字和单位同一行。避免重复标题的泛化印章。
 
 {art_direction}
 
@@ -351,10 +352,23 @@ def _pull_first_cue(out: dict) -> None:
 
 
 def _clean_cover(raw: dict, script: dict, chk: _Checker) -> dict:
-    lines = [_clip(x, 9) for x in raw.get("lines") or [] if str(x).strip()][:3]
-    if len(lines) < 2 or not chk.ok(*lines):
-        parts = [p for p in re.split(r"[，。？！?!,\s]+", str(script.get("title") or "")) if p]
-        lines = [_clip(p, 9) for p in parts[:3]] or [_clip(script.get("title"), 9)]
+    # The first three seconds double as the cover. Never chop off a unit, qualification or question.
+    title = str(script.get("title") or "").strip()
+    raw_lines = raw.get("lines")
+    lines = [v.strip() for v in raw_lines if isinstance(v, str) and v.strip()] if isinstance(raw_lines, list) else []
+    missing = any(term in title and term not in "".join(lines) for term in ("假设", "如果", "可能", "未必", "尚未"))
+    if not 2 <= len(lines) <= 3 or any(len(line) > 9 for line in lines) or missing or not chk.ok(*lines):
+        parts = [v.strip() for v in re.split(r"，|(?<!\d),|,(?!\d{3}(?:\D|$))", title) if v.strip()]
+        lines = parts if 2 <= len(parts) <= 3 else [title]
+        if len(lines) == 1 and len(title) > 9:
+            # Keep digit groups, Latin names, percentages and their units together.
+            cuts = [i for i in range(3, len(title) - 2)
+                    if not re.match(r"[A-Za-z0-9,.%％]+[A-Za-z0-9,.%％万亿分元克年月日]", title[i-1:i+1])]
+            if cuts:
+                mid = min(cuts, key=lambda i: abs(2*i - len(title)))
+                lines = [title[:mid], title[mid:]]
+    elif title.endswith(("?", "？")) and not lines[-1].endswith(("?", "？")):
+        lines[-1] += "？"
     tags = [_clip(x, 6) for x in raw.get("tags") or script.get("hashtags") or [] if str(x).strip()][:3]
     stamp = _clip(raw.get("stamp"), 4) if chk.ok(raw.get("stamp")) else ""
     out = {"lines": lines, "tags": [t for t in tags if chk.ok(t)], "stamp": stamp}
